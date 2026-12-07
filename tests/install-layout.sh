@@ -20,12 +20,26 @@ LIBDIR="$STAGE/usr/local/lib/forx"
 [ "$($FORX --version)" = "Forx 1.0.01 (Oficial)" ]
 
 # The binary must locate its GC runtime from ../lib/forx even when invoked by absolute path.
-"$FORX" run "$ROOT/examples/hello.fx" > "$WORK/direct.out"
-cmp -s "$WORK/direct.out" "$ROOT/tests/expected/hello.out"
+if ! FORX_VERBOSE=1 "$FORX" run "$ROOT/examples/hello.fx" > "$WORK/direct.out"; then
+  echo "Direct compiler invocation failed." >&2
+  exit 1
+fi
+if ! cmp -s "$WORK/direct.out" "$ROOT/tests/expected/hello.out"; then
+  echo "Direct compiler output did not match the hello example." >&2
+  diff -u "$ROOT/tests/expected/hello.out" "$WORK/direct.out" || true
+  exit 1
+fi
 
 # The same must work when the command is resolved by PATH (argv[0] may be just "forx").
-PATH="$STAGE/usr/local/bin:$PATH" forx run "$ROOT/examples/hello.fx" > "$WORK/path.out"
-cmp -s "$WORK/path.out" "$ROOT/tests/expected/hello.out"
+if ! PATH="$STAGE/usr/local/bin:$PATH" forx run "$ROOT/examples/hello.fx" > "$WORK/path.out"; then
+  echo "PATH-resolved compiler invocation failed." >&2
+  exit 1
+fi
+if ! cmp -s "$WORK/path.out" "$ROOT/tests/expected/hello.out"; then
+  echo "PATH-resolved compiler output did not match the hello example." >&2
+  diff -u "$ROOT/tests/expected/hello.out" "$WORK/path.out" || true
+  exit 1
+fi
 
 # Uninstalling a staged installation removes only managed command and runtime files.
 DESTDIR="$STAGE" sh "$ROOT/uninstall.sh" >/dev/null
