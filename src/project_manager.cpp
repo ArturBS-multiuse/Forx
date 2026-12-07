@@ -469,10 +469,11 @@ static std::vector<std::string> requestedModules(int argc, char** argv, int firs
 
 static void installModules(const fs::path& projectRoot,
                            const std::vector<std::string>& requested,
-                           bool force) {
+                           bool force,
+                           bool quiet = false) {
     std::vector<std::string> modules = requested.empty() ? manifestDependencies(projectRoot) : requested;
     if (modules.empty()) {
-        std::cout << "No dependencies to install.\n";
+        if (!quiet) std::cout << "No dependencies to install.\n";
         return;
     }
     const fs::path registry = modulesLocation();
@@ -482,7 +483,7 @@ static void installModules(const fs::path& projectRoot,
         if (!safeModuleName(module)) throw std::runtime_error("invalid module name: " + module);
         const fs::path installed = projectModules / module;
         if (fs::is_directory(installed) && !force) {
-            std::cout << "Already installed: " << module << '\n';
+            if (!quiet) std::cout << "Already installed: " << module << '\n';
             continue;
         }
         const fs::path source = registry / module;
@@ -497,7 +498,7 @@ static void installModules(const fs::path& projectRoot,
         copyModuleDirectory(source, temporary);
         if (fs::exists(installed)) fs::remove_all(installed);
         fs::rename(temporary, installed);
-        std::cout << "Installed: " << module << '\n';
+        if (!quiet) std::cout << "Installed: " << module << '\n';
     }
 }
 
@@ -624,7 +625,7 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
 
     // Resolve manifest dependencies before invoking the compiler. Already-installed
     // modules are kept in place; missing modules are copied from the configured registry.
-    installModules(root, {}, false);
+    installModules(root, {}, false, true);
     std::vector<std::string> objects, libraries;
     compileNativeModules(root, objects, libraries);
     if (!objects.empty()) setenv("FORX_EXTRA_LINK_INPUTS", join(objects, ':').c_str(), 1);
