@@ -16,7 +16,9 @@ LIBDIR="$STAGE/usr/local/lib/forx"
 [ -f "$FORX" ]
 [ -x "$FORX" ]
 [ ! -L "$FORX" ]
-[ ! -e "$FRX" ]
+[ -L "$FRX" ]
+[ "$(readlink "$FRX")" = "forx" ]
+[ "$("$FRX" --version)" = "Forx 1.0.01 (Oficial)" ]
 [ -f "$LIBDIR/libforx_gc_runtime.a" ]
 [ -f "$LIBDIR/libforx_fs_runtime.a" ]
 [ -f "$LIBDIR/libforx_container_runtime.a" ]
@@ -45,10 +47,33 @@ if ! cmp -s "$WORK/path.out" "$ROOT/tests/expected/hello.out"; then
   exit 1
 fi
 
+# Both command names expose the same project workflow.
+PROJECT="$WORK/project"
+PATH="$STAGE/usr/local/bin:$PATH" forx init "$PROJECT" --name install-test >/dev/null
+[ -f "$PROJECT/main.fx" ]
+[ -f "$PROJECT/moma" ]
+[ -d "$PROJECT/fxm" ]
+[ -d "$PROJECT/build" ]
+if ! (cd "$PROJECT" && PATH="$STAGE/usr/local/bin:$PATH" frx run > "$WORK/project.out"); then
+  echo "frx run failed for a newly initialized project." >&2
+  exit 1
+fi
+if ! cmp -s "$WORK/project.out" "$ROOT/tests/expected/hello.out"; then
+  echo "Project-manager output did not match the hello example." >&2
+  diff -u "$ROOT/tests/expected/hello.out" "$WORK/project.out" || true
+  exit 1
+fi
+if ! (cd "$PROJECT" && PATH="$STAGE/usr/local/bin:$PATH" forx build >/dev/null); then
+  echo "forx build failed inside an initialized project." >&2
+  exit 1
+fi
+[ -x "$PROJECT/build/project" ] || [ -x "$PROJECT/build/install-test" ]
+
 # Uninstalling a staged installation removes only managed command and runtime files.
 DESTDIR="$STAGE" sh "$ROOT/uninstall.sh" >/dev/null
 [ ! -e "$FORX" ]
 [ ! -e "$FRX" ]
+[ ! -L "$FRX" ]
 [ ! -e "$LIBDIR/libforx_gc_runtime.a" ]
 [ ! -d "$WORK/project" ]
 
