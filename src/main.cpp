@@ -34,7 +34,7 @@ static std::string diagnosticCodeFor(const std::string& message) {
     auto has = [&](const std::string& part) { return message.find(part) != std::string::npos; };
     if (has("unexpected character") || has("unknown escape")) return "E001";
     if (has("unterminated string") || has("unterminated block comment")) return "E002";
-    if (has("out of range") || has("integer literal") || has("floating-point literal")) return "E003";
+    if (has("out of range") || has("integer literal") || has("floating-point literal") || has("byte reservation")) return "E003";
     if (has("was not found")) return "E020";
     if (has("return type mismatch")) return "E033";
     if (has("expected ") || has("got token") || has("unsupported source extension") ||
