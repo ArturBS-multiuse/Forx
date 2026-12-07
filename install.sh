@@ -141,15 +141,15 @@ run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_net_runtime.a" "$DESTDIR
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_container_runtime.a" "$DESTDIR$LIBDIR/libforx_container_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_fs_runtime.a" "$DESTDIR$LIBDIR/libforx_fs_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_gc_runtime.a" "$DESTDIR$LIBDIR/libforx_gc_runtime.a"
-run_privileged sh -c 'printf "%s\\n" "Forx 1.0.01" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
+run_privileged sh -c 'printf "%s\n" "Forx 1.0.01" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "Dry run complete. Nothing was installed."
   exit 0
 fi
 
-printf 'Forx 1.0.01 (Oficial) installed.\\n'
-printf 'Compiler and project manager: %s/forx\\n' "$BINDIR"
-printf 'Alias: %s/frx -> forx\\n' "$BINDIR"
-printf 'Runtime libraries: %s\\n' "$LIBDIR"
-printf 'Try: %s/forx --version, %s/frx doctor, or %s/forx init my-app\\n' "$BINDIR" "$BINDIR" "$BINDIR"
+printf 'Forx 1.0.01 (Oficial) installed.\n'
+printf 'Compiler and project manager: %s/forx\n' "$BINDIR"
+printf 'Alias: %s/frx -> forx\n' "$BINDIR"
+printf 'Runtime libraries: %s\n' "$LIBDIR"
+printf 'Try: %s/forx --version, %s/frx doctor, or %s/forx init my-app\n' "$BINDIR" "$BINDIR" "$BINDIR"

@@ -358,6 +358,25 @@ static int runProcess(const std::vector<std::string>& args) {
     return 1;
 }
 
+static int runCompilerProcess(const std::vector<std::string>& args) {
+    const char* previousValue = std::getenv("FORX_INTERNAL_COMPILER");
+    const bool hadPreviousValue = previousValue != nullptr;
+    const std::string savedValue = previousValue ? previousValue : "";
+    if (::setenv("FORX_INTERNAL_COMPILER", "1", 1) != 0)
+        throw std::runtime_error("could not set internal compiler mode");
+
+    try {
+        const int status = runProcess(args);
+        if (hadPreviousValue) ::setenv("FORX_INTERNAL_COMPILER", savedValue.c_str(), 1);
+        else ::unsetenv("FORX_INTERNAL_COMPILER");
+        return status;
+    } catch (...) {
+        if (hadPreviousValue) ::setenv("FORX_INTERNAL_COMPILER", savedValue.c_str(), 1);
+        else ::unsetenv("FORX_INTERNAL_COMPILER");
+        throw;
+    }
+}
+
 static bool executableOnPath(const std::string& command) {
     const char* pathValue = std::getenv("PATH");
     if (!pathValue) return false;
@@ -450,10 +469,11 @@ static std::vector<std::string> requestedModules(int argc, char** argv, int firs
 
 static void installModules(const fs::path& projectRoot,
                            const std::vector<std::string>& requested,
-                           bool force) {
+                           bool force,
+                           bool quiet = false) {
     std::vector<std::string> modules = requested.empty() ? manifestDependencies(projectRoot) : requested;
     if (modules.empty()) {
-        std::cout << "No dependencies to install.\n";
+        if (!quiet) std::cout << "No dependencies to install.\n";
         return;
     }
     const fs::path registry = modulesLocation();
@@ -463,7 +483,7 @@ static void installModules(const fs::path& projectRoot,
         if (!safeModuleName(module)) throw std::runtime_error("invalid module name: " + module);
         const fs::path installed = projectModules / module;
         if (fs::is_directory(installed) && !force) {
-            std::cout << "Already installed: " << module << '\n';
+            if (!quiet) std::cout << "Already installed: " << module << '\n';
             continue;
         }
         const fs::path source = registry / module;
@@ -478,7 +498,7 @@ static void installModules(const fs::path& projectRoot,
         copyModuleDirectory(source, temporary);
         if (fs::exists(installed)) fs::remove_all(installed);
         fs::rename(temporary, installed);
-        std::cout << "Installed: " << module << '\n';
+        if (!quiet) std::cout << "Installed: " << module << '\n';
     }
 }
 
@@ -570,10 +590,13 @@ static int createProject(int argc, char** argv) {
     {
         std::ofstream main(mainFile, std::ios::binary | std::ios::trunc);
         if (!main) throw std::runtime_error("cannot create " + mainFile.string());
-        main << "import \"std\";\n\nstd.println(\"Hello from Forx!\");\n";
+        main << "import \"std\";\n\nstd.println(\"Hello, world!\");\n";
     }
     Json manifest = Json::objectValue();
-    manifest.object["manifestVersion"] = Json{Json::Kind::Number, "1"};
+    Json manifestVersion;
+    manifestVersion.kind = Json::Kind::Number;
+    manifestVersion.scalar = "1";
+    manifest.object["manifestVersion"] = std::move(manifestVersion);
     manifest.object["name"] = Json::stringValue(name);
     manifest.object["version"] = Json::stringValue("0.1.0");
     manifest.object["dependencies"] = Json::objectValue();
@@ -602,7 +625,7 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
 
     // Resolve manifest dependencies before invoking the compiler. Already-installed
     // modules are kept in place; missing modules are copied from the configured registry.
-    installModules(root, {}, false);
+    installModules(root, {}, false, true);
     std::vector<std::string> objects, libraries;
     compileNativeModules(root, objects, libraries);
     if (!objects.empty()) setenv("FORX_EXTRA_LINK_INPUTS", join(objects, ':').c_str(), 1);
@@ -629,7 +652,7 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
     } else if (optionStart < argc) {
         throw std::runtime_error("run does not accept compiler options; pass a source file or omit it");
     }
-    return runProcess(command);
+    return runCompilerProcess(command);
 }
 
 static int syncLibraries() {
@@ -785,8 +808,7 @@ int runProjectManager(int argc, char** argv) {
         if (command == "doctor") return doctorCommand(argv[0]);
         if (command == "command") return commandShortcuts(argc, argv, argv[0]);
         if (command == "run" || command == "build") {
-            const bool invokedAsFrx = fs::path(argv[0]).filename() == "frx";
-            if (invokedAsFrx || argc < 3 || !findProjectRoot().empty())
+            if (argc < 3 || !findProjectRoot().empty())
                 return runProjectBuild(command, argc, argv, argv[0]);
         }
         if (command == "--manager-help") { printManagerUsage(); return 0; }

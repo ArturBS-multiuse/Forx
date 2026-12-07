@@ -46,6 +46,15 @@ if ! cmp -s "$WORK/path.out" "$ROOT/tests/expected/hello.out"; then
   diff -u "$ROOT/tests/expected/hello.out" "$WORK/path.out" || true
   exit 1
 fi
+if ! PATH="$STAGE/usr/local/bin:$PATH" frx run "$ROOT/examples/hello.fx" > "$WORK/frx-path.out"; then
+  echo "frx could not run a standalone source file." >&2
+  exit 1
+fi
+if ! cmp -s "$WORK/frx-path.out" "$ROOT/tests/expected/hello.out"; then
+  echo "frx and forx produced different standalone output." >&2
+  diff -u "$WORK/path.out" "$WORK/frx-path.out" || true
+  exit 1
+fi
 
 # Both command names expose the same project workflow.
 PROJECT="$WORK/project"
@@ -54,6 +63,10 @@ PATH="$STAGE/usr/local/bin:$PATH" forx init "$PROJECT" --name install-test >/dev
 [ -f "$PROJECT/moma" ]
 [ -d "$PROJECT/fxm" ]
 [ -d "$PROJECT/build" ]
+if ! (cd "$PROJECT" && PATH="$STAGE/usr/local/bin:$PATH" frx install > /dev/null); then
+  echo "frx install failed for a newly initialized project." >&2
+  exit 1
+fi
 if ! (cd "$PROJECT" && PATH="$STAGE/usr/local/bin:$PATH" frx run > "$WORK/project.out"); then
   echo "frx run failed for a newly initialized project." >&2
   exit 1

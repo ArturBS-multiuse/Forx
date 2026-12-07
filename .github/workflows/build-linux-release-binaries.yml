@@ -3,7 +3,9 @@ name: Build and commit Linux release binaries
 on:
   push:
     branches:
+      - main
       - fix/installer-release-binaries
+      - fix/unified-cli-install
     paths:
       - "src/**"
       - ".github/workflows/build-linux-release-binaries.yml"

@@ -89,7 +89,7 @@ The GitHub source checkout includes the compiler and runtime binaries generated 
 `frx` as an alias of `forx`, so project management and compiler commands are available through
 either name.
 
-To use library modules, fetch the ForxLibs(https://github.com/ArturBS-multiuse/ForxLibs) repository:
+To use library modules, fetch the [ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository:
 
 ```bash
 frx libs sync
