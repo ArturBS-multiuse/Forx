@@ -54,6 +54,10 @@ PATH="$STAGE/usr/local/bin:$PATH" forx init "$PROJECT" --name install-test >/dev
 [ -f "$PROJECT/moma" ]
 [ -d "$PROJECT/fxm" ]
 [ -d "$PROJECT/build" ]
+if ! (cd "$PROJECT" && PATH="$STAGE/usr/local/bin:$PATH" frx install > /dev/null); then
+  echo "frx install failed for a newly initialized project." >&2
+  exit 1
+fi
 if ! (cd "$PROJECT" && PATH="$STAGE/usr/local/bin:$PATH" frx run > "$WORK/project.out"); then
   echo "frx run failed for a newly initialized project." >&2
   exit 1
