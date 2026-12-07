@@ -75,29 +75,16 @@ Even in its current early form, Forx could be interesting for several commercial
 
 Future commercial versions could add an optimizer, better GC (or optional manual control), multi-platform support, a richer standard library, and tooling (package registry, IDE integration, static analysis) that would make the above use cases more practical.
 
-## What's new in 0.1.00
-
-Breaking changes from 1.0.2:
-
-- `import "console"` is now `import "std"`, and calls use `std.`.
-- The `gc` namespace (`gc.collect`, `gc.bytes`, `gc.objects`) and the `memory` module were removed. Memory is collected automatically; `trash` releases a reference early.
-- `math` is no longer builtin. Install it with `frx install math`.
-- `os` and `curl` are new library modules.
-- `@bytesreservados` reports the bytes reserved by the latest empty variable.
-- Native (`extern`) functions accept and return `float64`.
-- Diagnostics show a code per line; set `FORX_VERBOSE=1` for messages.
-
 ## Install
 
-Prebuilt release, Linux x86-64:
+Prebuilt release, Linux x86-64. In forx path:
 
 ```bash
-tar -xzf Forx-0.1.00.tar.gz && cd Forx-0.1.00
 ./install.sh            # installs dependencies, then Forx
 frx doctor
 ```
 
-To use library modules, fetch the ForxLibs repository:
+To use library modules, fetch the ForxLibs(https://github.com/ArturBS-multiuse/ForxLibs) repository:
 
 ```bash
 frx libs sync
@@ -164,7 +151,9 @@ Memory is automatic. Arrays, structs, and strings are reclaimed when unreachable
 ```forx
 var point Point;                        // empty: reserves 16 bytes for two int fields
 var size int = @bytesreservados;        // 16
+//              ^ It is in portuguese, sorry. But just wait AIs fix it to be easyer to use .
 ```
+
 
 See [docs/memory-model.md](docs/memory-model.md) and [docs/garbage-collector.md](docs/garbage-collector.md).
 
