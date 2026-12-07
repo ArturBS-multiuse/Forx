@@ -1,10 +1,10 @@
-# Forx 0.1.00
+# Forx 1.0.01
 
 Forx is a small, statically compiled language for Linux x86-64. It has a builtin core for printing, arrays, files, and networking, automatic memory management, and a library system that adds `math`, `os`, and `curl` on demand.
 
 ## Created by
 
-This first release (version 0.1.00) was created collaboratively by free language models:
+This first release (version 1.0.01) was created collaboratively by free language models:
 
 - **Grok** — Documentation manager
 - **ChatGPT** — Programmer and tester
@@ -60,7 +60,7 @@ Latest measured results (median of runs, same three workloads: recursive `fib(32
 
 Forx is native code, so it is far faster than Python and slightly faster than JavaScript on the geometric mean. It is still roughly 5× slower than C and noticeably slower than Go and Rust on these micro-benchmarks. The compiler currently emits straightforward stack-based x86-64 code without a register-allocating optimizer, and each managed array access is bounds-checked.
 
-Full details and reproduction instructions are in the separate `Forx-benchmark-0.1.00` package and in [docs/benchmark.md](docs/benchmark.md).
+Full details and reproduction instructions are in the separate `Forx-benchmark-1.0.01` package and in [docs/benchmark.md](docs/benchmark.md).
 
 ## Possible future commercial uses
 
@@ -146,13 +146,14 @@ trash target;
 
 ## Memory
 
-Memory is automatic. Arrays, structs, and strings are reclaimed when unreachable. `trash` releases a reference immediately, and `@bytesreservados` reports the size of the latest empty variable:
+Memory is automatic. Arrays, structs, and strings are reclaimed when unreachable. `trash` releases a reference immediately. Use `@N` on a typed declaration to reserve at least N bytes of stack-frame storage for that variable:
 
 ```forx
-var point Point;                        // empty: reserves 16 bytes for two int fields
-var size int = @bytesreservados;        // 16
-//              ^ It is in portuguese, sorry. But just wait AIs fix it to be easyer to use .
+var num int = @12;       // reserve 12 bytes for num; it is initialized to zero
+var next int = 42;
 ```
+
+The declaration order is always `var name type`. The reversed form `var type name` is invalid.
 
 
 See [docs/memory-model.md](docs/memory-model.md) and [docs/garbage-collector.md](docs/garbage-collector.md).
@@ -207,7 +208,7 @@ Runs the builtin examples, the library examples (through `frx install`), and neg
 
 ## Migrating from 1.0.2
 
-| 1.0.2 | 0.1.00 |
+| 1.0.2 | 1.0.01 |
 |-------|--------|
 | `import "console";` / `console.println(x)` | `import "std";` / `std.println(x)` |
 | `import "memory";` / `memory.alloc(...)` | Remove. Memory is automatic; use `trash` to release early. |

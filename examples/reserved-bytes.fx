@@ -1,15 +1,8 @@
-// An empty variable reserves storage. @bytesreservados reports the size of the latest one.
-// Scalars, strings, and arrays take 8 bytes; a struct takes 8 bytes per field.
+// @N reserves N bytes of stack-frame storage for the declared variable.
 import "std";
 
-struct Point {
-    x int;
-    y int;
-}
+var num int = @12;       // reserve 12 bytes; the int value is initially zero
+var next int = 42;
 
-var point Point;
-var pointBytes int = @bytesreservados;
-var count int;
-var countBytes int = @bytesreservados;
-std.println(pointBytes);
-std.println(countBytes);
+std.println(num);
+std.println(next);

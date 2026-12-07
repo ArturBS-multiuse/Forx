@@ -62,5 +62,15 @@ for src in "$ROOT"/tests/negative/*.fx; do
   fi
 done
 
+# A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
+layout_work=$(mktemp -d)
+if "$FORX" build "$ROOT/tests/reservation-layout.fx" -o "$layout_work/layout" --emit-asm >/dev/null 2>&1; then
+  frame=$(awk '/^main:$/ { in_main=1; next } in_main && /sub rsp, [0-9]+/ { sub(/^.*sub rsp, /, ""); sub(/[^0-9].*$/, ""); print; exit }' "$layout_work/layout.s")
+  if [ "$frame" = "32" ]; then note_pass; else note_fail "12-byte reservation layout (expected 32-byte aligned frame, got '$frame')"; fi
+else
+  note_fail "reservation layout program did not build"
+fi
+rm -rf "$layout_work"
+
 echo "passed: $pass  failed: $fail"
 [ "$fail" -eq 0 ]

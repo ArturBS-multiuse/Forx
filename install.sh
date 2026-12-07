@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the Forx 0.1.00 compiler, the frx manager, and their dependencies.
+# Install the Forx 1.0.01 compiler, the frx manager, and their dependencies.
 #
 #   ./install.sh                     install dependencies, then Forx
 #   ./install.sh --no-deps           install Forx only (dependencies already present)
@@ -32,7 +32,7 @@ done
 
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64|Linux:amd64) ;;
-  *) echo "Forx 0.1.00 prebuilt release supports Linux x86-64 only." >&2; exit 1 ;;
+  *) echo "Forx 1.0.01 prebuilt release supports Linux x86-64 only." >&2; exit 1 ;;
 esac
 
 for file in \
@@ -141,14 +141,14 @@ run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_container_runtime.a" "$D
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_fs_runtime.a" "$DESTDIR$LIBDIR/libforx_fs_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_gc_runtime.a" "$DESTDIR$LIBDIR/libforx_gc_runtime.a"
 run_privileged install -m 0755 "$SCRIPT_DIR/bin/frx" "$DESTDIR$BINDIR/frx"
-run_privileged sh -c 'printf "%s\\n" "Forx 0.1.00" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
+run_privileged sh -c 'printf "%s\\n" "Forx 1.0.01" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "Dry run complete. Nothing was installed."
   exit 0
 fi
 
-printf 'Forx 0.1.00 (Oficial) installed.\n'
+printf 'Forx 1.0.01 (Oficial) installed.\n'
 printf 'Commands: %s/forx and %s/frx\n' "$BINDIR" "$BINDIR"
 printf 'Compiler: %s/forx\n' "$BINDIR"
 printf 'Runtime libraries: %s\n' "$LIBDIR"

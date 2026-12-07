@@ -2,7 +2,7 @@
 
 HTTP and HTTPS client built on libcurl. The library is not builtin: install it with `frx install curl`.
 
-Requests follow redirects, time out after 30 seconds, and send the user agent `Forx-curl/0.1.00`.
+Requests follow redirects, time out after 30 seconds, and send the user agent `Forx-curl/1.0.01`.
 
 ## Functions
 

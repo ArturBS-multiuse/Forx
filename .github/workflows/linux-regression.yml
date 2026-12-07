@@ -1,0 +1,39 @@
+name: Forx Linux regression
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils libssl-dev libcurl4-openssl-dev
+
+      - name: Build Forx compiler
+        run: |
+          mkdir -p bin
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
+            src/main.cpp -o bin/forx-linux-x86_64
+
+      - name: Build runtime archives
+        run: |
+          set -eux
+          gcc -O2 -fPIC -pthread -c src/gc_runtime.c -o /tmp/gc_runtime.o
+          gcc -O2 -fPIC -pthread -c src/fs_runtime.c -o /tmp/fs_runtime.o
+          gcc -O2 -fPIC -pthread -c src/container_runtime.c -o /tmp/container_runtime.o
+          gcc -O2 -fPIC -pthread -c src/net_runtime.c -o /tmp/net_runtime.o
+          ar rcs bin/libforx_gc_runtime.a /tmp/gc_runtime.o
+          ar rcs bin/libforx_fs_runtime.a /tmp/fs_runtime.o
+          ar rcs bin/libforx_container_runtime.a /tmp/container_runtime.o
+          ar rcs bin/libforx_net_runtime.a /tmp/net_runtime.o
+
+      - name: Run regression suite
+        run: FORX="$PWD/bin/forx-linux-x86_64" sh ./tests/run.sh

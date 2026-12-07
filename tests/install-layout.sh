@@ -17,7 +17,7 @@ LIBDIR="$STAGE/usr/local/lib/forx"
 [ -x "$FRX" ]
 [ -f "$LIBDIR/libforx_gc_runtime.a" ]
 [ -f "$LIBDIR/libforx_net_runtime.a" ]
-[ "$($FORX --version)" = "Forx 0.1.00 (Oficial)" ]
+[ "$($FORX --version)" = "Forx 1.0.01 (Oficial)" ]
 [ "$("$FRX" --version)" = "frx 0.1.00" ]
 
 # The binary must locate its GC runtime from ../lib/forx even when invoked by absolute path.

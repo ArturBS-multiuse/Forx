@@ -4,4 +4,4 @@ import "std";
 var name string = "Forx";
 std.println("Hello, " + name + "!");
 std.print("Version: ");
-std.println("0.1.00");
+std.println("1.0.01");
