@@ -358,6 +358,25 @@ static int runProcess(const std::vector<std::string>& args) {
     return 1;
 }
 
+static int runCompilerProcess(const std::vector<std::string>& args) {
+    const char* previousValue = std::getenv("FORX_INTERNAL_COMPILER");
+    const bool hadPreviousValue = previousValue != nullptr;
+    const std::string savedValue = previousValue ? previousValue : "";
+    if (::setenv("FORX_INTERNAL_COMPILER", "1", 1) != 0)
+        throw std::runtime_error("could not set internal compiler mode");
+
+    try {
+        const int status = runProcess(args);
+        if (hadPreviousValue) ::setenv("FORX_INTERNAL_COMPILER", savedValue.c_str(), 1);
+        else ::unsetenv("FORX_INTERNAL_COMPILER");
+        return status;
+    } catch (...) {
+        if (hadPreviousValue) ::setenv("FORX_INTERNAL_COMPILER", savedValue.c_str(), 1);
+        else ::unsetenv("FORX_INTERNAL_COMPILER");
+        throw;
+    }
+}
+
 static bool executableOnPath(const std::string& command) {
     const char* pathValue = std::getenv("PATH");
     if (!pathValue) return false;
@@ -632,7 +651,7 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
     } else if (optionStart < argc) {
         throw std::runtime_error("run does not accept compiler options; pass a source file or omit it");
     }
-    return runProcess(command);
+    return runCompilerProcess(command);
 }
 
 static int syncLibraries() {
