@@ -4,8 +4,9 @@ on:
   push:
     branches:
       - fix/installer-release-binaries
-    paths-ignore:
-      - "bin/**"
+    paths:
+      - "src/**"
+      - ".github/workflows/build-linux-release-binaries.yml"
 
 permissions:
   contents: write
