@@ -3392,8 +3392,11 @@ static void printUsage() {
 
 int main(int argc, char** argv) {
     try {
-        const int managerStatus = runProjectManager(argc, argv);
-        if (managerStatus >= 0) return managerStatus;
+        const char* internalCompiler = std::getenv("FORX_INTERNAL_COMPILER");
+        if (!internalCompiler || !*internalCompiler || *internalCompiler == '0') {
+            const int managerStatus = runProjectManager(argc, argv);
+            if (managerStatus >= 0) return managerStatus;
+        }
         if (argc < 2) { printUsage(); return 2; }
         const std::string command = argv[1];
         if (command == "--version" || command == "-v") {
