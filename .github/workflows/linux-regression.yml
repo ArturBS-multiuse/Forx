@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir -p bin
           g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
-            src/main.cpp -o bin/forx-linux-x86_64
+            src/main.cpp src/project_manager.cpp -o bin/forx-linux-x86_64
 
       - name: Build runtime archives
         run: |
