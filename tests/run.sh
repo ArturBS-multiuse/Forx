@@ -7,7 +7,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 FORX=${FORX:-"$ROOT/bin/forx-linux-x86_64"}
-FRX=${FRX:-"$ROOT/bin/frx"}
+FRX=${FRX:-"$FORX"}
 LIBS=${LIBS:-}
 [ -x "$FORX" ] || { echo "compiler not found: $FORX (set FORX)" >&2; exit 1; }
 

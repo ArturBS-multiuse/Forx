@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include "project_manager.hpp"
+
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -3373,16 +3375,25 @@ static CompileResult compileSource(const fs::path& input) {
 }
 
 static void printUsage() {
-    std::cout << "Forx " << VERSION << " - native compiler for x86_64 Linux\n\n"
+    std::cout << "Forx " << VERSION << " - compiler and project manager for x86_64 Linux\n\n"
               << "Usage:\n"
-              << "  forx build <file.fx|file.frx> [-o <output>] [--emit-asm] [--static] [--strip]\n"
-              << "  forx run <file.fx|file.frx>\n"
+              << "  forx init [dir] [--name NAME] [--force]\n"
+              << "  forx install [module ...] [--force]\n"
+              << "  forx run [source]\n"
+              << "  forx build [source] [-o output] [--emit-asm] [--static] [--strip]\n"
               << "  forx check <file.fx|file.frx>\n"
-              << "  forx --version\n";
+              << "  forx libs sync|path\n"
+              << "  forx config [set|edit]\n"
+              << "  forx doctor\n"
+              << "  forx command create|delete|list [NAME] [project]\n"
+              << "  forx --version\n"
+              << "\nThe frx command is an alias of forx.\n";
 }
 
 int main(int argc, char** argv) {
     try {
+        const int managerStatus = runProjectManager(argc, argv);
+        if (managerStatus >= 0) return managerStatus;
         if (argc < 2) { printUsage(); return 2; }
         const std::string command = argv[1];
         if (command == "--version" || command == "-v") {

@@ -125,25 +125,22 @@ if [ "$DRY_RUN" -eq 0 ] && [ "$INSTALL_DEPS" -eq 0 ]; then
   done
 fi
 
-# The executable is installed as a real file in BINDIR, not a symlink to LIBDIR.
-# Runtime archives remain in LIBDIR and are found relative to the executable prefix.
+# Both command names point to the same CLI executable. Runtime archives remain
+# in LIBDIR and are discovered relative to the real executable path.
 run_privileged mkdir -p "$DESTDIR$BINDIR" "$DESTDIR$LIBDIR"
-# Remove a stale symlink created by previous releases before installing the real binary.
-if [ -L "$DESTDIR$BINDIR/forx" ]; then
+if [ -L "$DESTDIR$BINDIR/forx" ] || [ -e "$DESTDIR$BINDIR/forx" ]; then
   run_privileged rm -f "$DESTDIR$BINDIR/forx"
 fi
-# Remove the old compiler copy formerly stored beside the runtime archives.
+if [ -L "$DESTDIR$BINDIR/frx" ] || [ -e "$DESTDIR$BINDIR/frx" ]; then
+  run_privileged rm -f "$DESTDIR$BINDIR/frx"
+fi
 run_privileged rm -f "$DESTDIR$LIBDIR/forx"
 run_privileged install -m 0755 "$SCRIPT_DIR/bin/forx-linux-x86_64" "$DESTDIR$BINDIR/forx"
+run_privileged ln -s forx "$DESTDIR$BINDIR/frx"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_net_runtime.a" "$DESTDIR$LIBDIR/libforx_net_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_container_runtime.a" "$DESTDIR$LIBDIR/libforx_container_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_fs_runtime.a" "$DESTDIR$LIBDIR/libforx_fs_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_gc_runtime.a" "$DESTDIR$LIBDIR/libforx_gc_runtime.a"
-# The source repository does not ship the separate frx project manager.
-# Release bundles may include bin/frx; install it when available.
-if [ -f "$SCRIPT_DIR/bin/frx" ]; then
-  run_privileged install -m 0755 "$SCRIPT_DIR/bin/frx" "$DESTDIR$BINDIR/frx"
-fi
 run_privileged sh -c 'printf "%s\\n" "Forx 1.0.01" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -151,13 +148,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-printf 'Forx 1.0.01 (Oficial) installed.\n'
-printf 'Compiler: %s/forx\n' "$BINDIR"
-printf 'Runtime libraries: %s\n' "$LIBDIR"
-if [ -f "$SCRIPT_DIR/bin/frx" ]; then
-  printf 'Project manager: %s/frx\n' "$BINDIR"
-  printf 'Try: %s/forx --version and %s/frx doctor\n' "$BINDIR" "$BINDIR"
-else
-  printf 'Note: frx is not included in this source checkout; the Forx compiler is installed without the project manager.\n'
-  printf 'Try: %s/forx --version\n' "$BINDIR"
-fi
+printf 'Forx 1.0.01 (Oficial) installed.\\n'
+printf 'Compiler and project manager: %s/forx\\n' "$BINDIR"
+printf 'Alias: %s/frx -> forx\\n' "$BINDIR"
+printf 'Runtime libraries: %s\\n' "$LIBDIR"
+printf 'Try: %s/forx --version, %s/frx doctor, or %s/forx init my-app\\n' "$BINDIR" "$BINDIR" "$BINDIR"

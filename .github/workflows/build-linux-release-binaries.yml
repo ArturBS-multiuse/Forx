@@ -27,7 +27,7 @@ jobs:
           set -eux
           mkdir -p bin
           g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
-            src/main.cpp -o bin/forx-linux-x86_64
+            src/main.cpp src/project_manager.cpp -o bin/forx-linux-x86_64
 
           gcc -O2 -fPIC -pthread -c src/gc_runtime.c -o /tmp/gc_runtime.o
           gcc -O2 -fPIC -pthread -c src/fs_runtime.c -o /tmp/fs_runtime.o
