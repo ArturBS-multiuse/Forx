@@ -2,7 +2,7 @@ name: Forx Linux regression
 
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main, "release/**", "fix/**"]
   pull_request:
   workflow_dispatch:
 

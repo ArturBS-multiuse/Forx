@@ -6,7 +6,7 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/forx-install-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
 STAGE="$WORK/stage"
-DESTDIR="$STAGE" "$ROOT/install.sh" --no-deps
+DESTDIR="$STAGE" sh "$ROOT/install.sh" --no-deps
 FORX="$STAGE/usr/local/bin/forx"
 FRX="$STAGE/usr/local/bin/frx"
 LIBDIR="$STAGE/usr/local/lib/forx"
@@ -28,7 +28,7 @@ PATH="$STAGE/usr/local/bin:$PATH" forx run "$ROOT/examples/hello.fx" > "$WORK/pa
 cmp -s "$WORK/path.out" "$ROOT/tests/expected/hello.out"
 
 # Uninstalling a staged installation removes only managed command and runtime files.
-DESTDIR="$STAGE" "$ROOT/uninstall.sh" >/dev/null
+DESTDIR="$STAGE" sh "$ROOT/uninstall.sh" >/dev/null
 [ ! -e "$FORX" ]
 [ ! -e "$FRX" ]
 [ ! -e "$LIBDIR/libforx_gc_runtime.a" ]
