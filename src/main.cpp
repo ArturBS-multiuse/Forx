@@ -3493,17 +3493,20 @@ int main(int argc, char** argv) {
         if (staticLink) linkArgs.push_back("-static");
         if (stripBinary) linkArgs.push_back("-s");
         linkArgs.insert(linkArgs.end(), {"-Wl,-z,relro,-z,now,-z,noexecstack", "-o", binaryPath.string(), assemblyPath.string()});
-        if (result.needsNetworkRuntime) linkArgs.insert(linkArgs.end(), {"-x", "none", runtimeLibrary.string(), "-lssl", "-lcrypto"});
-        if (result.needsContainerRuntime) linkArgs.insert(linkArgs.end(), {"-x", "none", containerRuntimeLibrary.string(), "-pthread"});
-        if (result.needsFsRuntime) linkArgs.insert(linkArgs.end(), {"-x", "none", fsRuntimeLibrary.string(), "-pthread"});
-        linkArgs.insert(linkArgs.end(), {"-x", "none", gcRuntimeLibrary.string(), "-pthread"});
-        linkArgs.push_back("-lm");
+
+        // Switch back to automatic file-type detection, then place module objects
+        // before runtime archives and system libraries so their references resolve.
+        linkArgs.insert(linkArgs.end(), {"-x", "none"});
         if (const char *extraObjects = std::getenv("FORX_EXTRA_LINK_INPUTS")) {
-            linkArgs.insert(linkArgs.end(), {"-x", "none"});
             std::stringstream inputs(extraObjects);
             std::string item;
             while (std::getline(inputs, item, ':')) if (!item.empty()) linkArgs.push_back(item);
         }
+        if (result.needsNetworkRuntime) linkArgs.insert(linkArgs.end(), {runtimeLibrary.string(), "-lssl", "-lcrypto"});
+        if (result.needsContainerRuntime) linkArgs.insert(linkArgs.end(), {containerRuntimeLibrary.string(), "-pthread"});
+        if (result.needsFsRuntime) linkArgs.insert(linkArgs.end(), {fsRuntimeLibrary.string(), "-pthread"});
+        linkArgs.insert(linkArgs.end(), {gcRuntimeLibrary.string(), "-pthread"});
+        linkArgs.push_back("-lm");
         if (const char *extraLibraries = std::getenv("FORX_EXTRA_LIBS")) {
             std::stringstream libraries(extraLibraries);
             std::string item;
