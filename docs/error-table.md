@@ -1,6 +1,6 @@
 # Error table
 
-Forx 0.1.00. Compiler diagnostics are compact on purpose.
+Forx 1.0.01. Compiler diagnostics are compact on purpose.
 
 ## Diagnostic format
 
@@ -20,7 +20,7 @@ FORX_VERBOSE=1 forx check program.fx
 
 ```text
 2:11 E030
-  unknown function 'gc.collect': the gc and memory namespaces were removed in Forx 0.1.00; ...
+  unknown function 'gc.collect': the gc and memory namespaces were removed in Forx 1.0.01; ...
 ```
 
 Read the code first. The message is the fastest way to find the exact cause.
@@ -32,9 +32,9 @@ Read the code first. The message is the fastest way to find the exact cause.
 | `E001` | Lexical | Unexpected character; unknown escape sequence. | `var x int = 1 # 2;` |
 | `E002` | Unterminated | Unclosed string or block comment. | `std.println("open);` |
 | `E003` | Numeric literal | Integer or float literal out of range. | `var n int = 99999999999999999999;` |
-| `E010` | Syntax | Missing `;` or `)`; malformed declaration; unsupported source extension; a call that is not a named function. | `var x int = 1` (no `;`) |
+| `E010` | Syntax | Missing `;` or `)`; malformed declaration; unsupported source extension; invalid `@` reservation syntax; a call that is not a named function. | `var x int = @` |
 | `E020` | Import and module | Module not found (for example, a library that is not installed); import cycle; bad selective import; a library function used without its `import`. | `import "math";` without `frx install math` |
-| `E030` | Name and declaration | Duplicate declaration; unknown variable, function, or type; removed namespaces; `@bytesreservados` with no empty variable before it. | `var p Pointt;` |
+| `E030` | Name and declaration | Duplicate declaration; unknown variable, function, or type; removed namespaces. | `var p Pointt;` |
 | `E031` | Member access | Field access on a value that is not a struct, or an unknown field. | `var a int = 1; a.x;` |
 | `E032` | Type mismatch | Wrong initializer or assignment type; wrong argument count or type; operator used with the wrong types; bad extern signature. | `var s string = 1;` |
 | `E033` | Return | A returned value that does not match the declared return type, such as returning a value from a `void` function. | `func f() void { return 1; }` |

@@ -1,2 +1,2 @@
 import "std";
-var x int = @bytesreservados;
+var num int = @bytesreservados;

@@ -26,7 +26,7 @@
 
 namespace fs = std::filesystem;
 
-static constexpr const char* VERSION = "0.1.00";
+static constexpr const char* VERSION = "1.0.01";
 
 static std::string diagnosticCodeFor(const std::string& message) {
     // Keep this mapping deterministic and category-based. The text is never
@@ -45,7 +45,6 @@ static std::string diagnosticCodeFor(const std::string& message) {
         has("unknown filesystem function") || has("unknown math function")) return "E030";
     if (has("unknown type") || has("reserved") || has("invalid variable type") || has("field access") ||
         has("vartype") || has("has no field") || has("struct field")) return "E031";
-    if (has("bytesreservados")) return "E030";
     if (has("return")) return "E033";
     if (has("array") || has("index")) return "E040";
     if (has("pointer") || has("dereference") || has("null")) return "E041";
@@ -262,6 +261,7 @@ struct Stmt {
     std::string op;
     Type declaredType;
     bool hasDeclaredType = false;
+    int64_t requestedStorageBytes = 0;
     bool boxAnyReturn = false;
     int symbol = -1;
     ExprPtr expr, expr2;
@@ -518,16 +518,25 @@ private:
                 error("a variable cannot have type void");
         }
         if (match("=")) {
-            if (check("@")) {
-                const Token at = advance();
-                if (!checkKind(Token::Identifier) || peek().text != "bytesreservados")
-                    error("unknown intrinsic after '@'; the only one is @bytesreservados");
-                advance();
-                s->expr = std::make_shared<Expr>();
-                s->expr->kind = Expr::IntLiteral;
-                s->expr->text = "@bytesreservados";
-                s->expr->line = at.line;
-                s->expr->column = at.column;
+            if (match("@")) {
+                const Token at = previous();
+                if (!checkKind(Token::Number))
+                    error("expected an integer byte count after '@'; use @12");
+                const Token sizeToken = advance();
+                if (sizeToken.text.find('.') != std::string::npos)
+                    throw CompileError("byte reservation must be an integer literal", sizeToken.line, sizeToken.column);
+                try {
+                    const long long bytes = std::stoll(sizeToken.text);
+                    if (bytes < 8)
+                        throw CompileError("byte reservation must be at least 8 bytes", at.line, at.column);
+                    if (bytes > 1048576)
+                        throw CompileError("byte reservation is out of range (maximum is 1048576 bytes)", at.line, at.column);
+                    s->requestedStorageBytes = static_cast<int64_t>(bytes);
+                } catch (const std::out_of_range&) {
+                    throw CompileError("byte reservation is out of range", sizeToken.line, sizeToken.column);
+                } catch (const std::invalid_argument&) {
+                    throw CompileError("byte reservation must be an integer literal", sizeToken.line, sizeToken.column);
+                }
             } else {
                 s->expr = parseExpression();
             }
@@ -1015,20 +1024,16 @@ public:
     }
 
     const std::vector<int>& mainSymbols() const { return mainSymbols_; }
+    size_t storageBytesForSymbol(int symbol) const {
+        auto it = symbolStorageBytes_.find(symbol);
+        return it == symbolStorageBytes_.end() ? 8 : it->second;
+    }
     const std::unordered_map<std::string, std::shared_ptr<Function>>& functions() const { return functions_; }
     const Function* containerTargetForSymbol(int symbol) const {
         auto it = containerTargets_.find(symbol);
         if (it == containerTargets_.end()) return nullptr;
         auto fn = functions_.find(it->second);
         return fn == functions_.end() ? nullptr : fn->second.get();
-    }
-    // Bytes the compiler reserves for an empty variable of type t: one 8-byte slot for scalars,
-    // pointers, strings and arrays; one slot per field for structs stored by value.
-    int64_t reservedBytes(const Type& t) const {
-        if (t.array || t.pointers) return 8;
-        auto it = structs_.find(t.base);
-        if (it != structs_.end()) return static_cast<int64_t>(it->second.fields.size() * 8);
-        return 8;
     }
     size_t structSize(const std::string& name) const {
         auto it = structs_.find(name); return it == structs_.end() ? 0 : it->second.fields.size() * 8;
@@ -1050,12 +1055,12 @@ private:
     LoadedProject& project_;
     std::unordered_map<std::string, std::shared_ptr<Function>> functions_;
     std::unordered_map<std::string, StructDef> structs_;
-    int64_t lastEmptyReservedBytes_ = -1; // bytes reserved by the latest empty variable declaration
     std::unordered_map<std::string, Type> globalTypeAliases_;
     std::unordered_map<int, std::string> containerTargets_;
     std::vector<std::unordered_map<std::string, SymbolInfo>> scopes_;
     std::vector<std::vector<int>> scopeSymbols_;
     std::unordered_map<int, Type> symbolTypes_;
+    std::unordered_map<int, size_t> symbolStorageBytes_;
     std::unordered_set<int> pointerParameters_;
     std::vector<int> mainSymbols_;
     int nextSymbol_ = 0;
@@ -1585,12 +1590,6 @@ private:
                 break;
             case Stmt::VarDecl: {
                 Type t;
-                if (s->expr && s->expr->kind == Expr::IntLiteral && s->expr->text == "@bytesreservados") {
-                    if (lastEmptyReservedBytes_ < 0)
-                        fail("@bytesreservados needs a preceding empty variable declaration", s->line, s->column);
-                    s->expr->intValue = lastEmptyReservedBytes_;
-                    s->expr->text.clear();
-                }
                 if (s->expr) {
                     Type init = checkExpr(s->expr);
                     if (s->hasDeclaredType) {
@@ -1603,8 +1602,11 @@ private:
                 if ((t.base == "void" && !t.array && t.pointers == 0) || t.base == "$unknown") fail("invalid variable type for '" + s->name + "'", s->line, s->column);
                 if (!knownType(t)) fail("unknown variable type '" + t.str() + "'", s->line, s->column);
                 s->declaredType = t;
-                if (!s->expr) lastEmptyReservedBytes_ = reservedBytes(t);
+                if (s->requestedStorageBytes != 0 && s->requestedStorageBytes < 8)
+                    fail("byte reservation must be at least 8 bytes", s->line, s->column);
                 s->symbol = declareSymbol(s->name, t, s->line, s->column);
+                symbolStorageBytes_[s->symbol] = static_cast<size_t>(
+                    s->requestedStorageBytes == 0 ? 8 : s->requestedStorageBytes);
                 if (t.base == "Cont" && s->expr && !s->expr->resolvedName.empty()) {
                     auto target = functions_.find(s->expr->resolvedName);
                     if (target != functions_.end()) {
@@ -1751,6 +1753,7 @@ private:
     int nextDataLabel_ = 0;
     int nextCodeLabel_ = 0;
     int stackDepth_ = 0;
+    size_t assignedFrameBytes_ = 0;
     std::string returnLabel_;
     int currentDeferMarkOffset_ = 0;
     std::vector<int> currentSymbols_;
@@ -1801,7 +1804,7 @@ private:
         }
         return out;
     }
-    int frameSize(size_t slots) const { return static_cast<int>((slots * 8 + 15) & ~size_t(15)); }
+    int frameSize(size_t bytes) const { return static_cast<int>((bytes + 15) & ~size_t(15)); }
     void emitPush(const std::string& reg) { text_ << "  push " << reg << "\n"; stackDepth_ += 8; }
     void emitPop(const std::string& reg) { text_ << "  pop " << reg << "\n"; stackDepth_ -= 8; }
     void emitCall(const std::string& name) {
@@ -1817,11 +1820,17 @@ private:
     }
     void assignOffsets(const std::vector<int>& symbols) {
         offsets_.clear();
-        int slot = 1;
-        for (int id : symbols) offsets_[id] = slot++ * 8;
+        assignedFrameBytes_ = 0;
+        for (int id : symbols) {
+            offsets_[id] = static_cast<int>(assignedFrameBytes_ + 8);
+            const size_t bytes = std::max<size_t>(8, sema_.storageBytesForSymbol(id));
+            assignedFrameBytes_ = (assignedFrameBytes_ + bytes + 7) & ~size_t(7);
+            if (assignedFrameBytes_ > static_cast<size_t>(INT32_MAX - 16))
+                throw std::runtime_error("stack frame exceeds supported size");
+        }
     }
 
-    int hiddenSlotOffset(size_t symbolCount) const { return static_cast<int>((symbolCount + 1) * 8); }
+    int hiddenSlotOffset() const { return static_cast<int>(assignedFrameBytes_ + 8); }
 
     void emitClearSymbols(const std::vector<int>& symbols) {
         std::unordered_set<int> cleared;
@@ -1841,9 +1850,9 @@ private:
     void genFunction(const Function& fn) {
         assignOffsets(fn.symbols);
         currentSymbols_ = fn.symbols;
-        currentDeferMarkOffset_ = hiddenSlotOffset(fn.symbols.size());
+        currentDeferMarkOffset_ = hiddenSlotOffset();
         stackDepth_ = 0;
-        const int frame = frameSize(fn.symbols.size() + 1);
+        const int frame = frameSize(assignedFrameBytes_ + 8);
         const std::string label = functionLabel(fn.module.empty() ? fn.name : fn.module + "." + fn.name);
         returnLabel_ = newLabel("return");
         text_ << ".globl " << label << "\n.type " << label << ", @function\n" << label << ":\n";
@@ -1868,9 +1877,9 @@ private:
     void genMain() {
         assignOffsets(sema_.mainSymbols());
         currentSymbols_ = sema_.mainSymbols();
-        currentDeferMarkOffset_ = hiddenSlotOffset(sema_.mainSymbols().size());
+        currentDeferMarkOffset_ = hiddenSlotOffset();
         stackDepth_ = 0;
-        const int frame = frameSize(sema_.mainSymbols().size() + 1);
+        const int frame = frameSize(assignedFrameBytes_ + 8);
         text_ << ".globl main\n.type main, @function\nmain:\n";
         text_ << "  push rbp\n  mov rbp, rsp\n";
         if (frame) text_ << "  sub rsp, " << frame << "\n";

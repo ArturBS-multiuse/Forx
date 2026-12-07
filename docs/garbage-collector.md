@@ -15,6 +15,6 @@ The collector cannot tell a pointer from an integer that happens to look like on
 
 ## What you control
 
-You do not call the collector directly in 0.1.00. `trash` releases a reference immediately, and clearing a variable lets the next collection reclaim its object. See [memory-model.md](memory-model.md).
+You do not call the collector directly in 1.0.01. `trash` releases a reference immediately, and clearing a variable lets the next collection reclaim its object. See [memory-model.md](memory-model.md).
 
 Known gaps are listed in [known-limitations.md](known-limitations.md).

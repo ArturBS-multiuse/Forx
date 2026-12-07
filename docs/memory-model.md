@@ -25,31 +25,31 @@ trash values;
 
 For a `File` or a container handle, `trash` also closes or releases the resource immediately. For other values, the memory is reclaimed by the next collection.
 
-## Empty variables and @bytesreservados
+## Explicit byte reservation
 
-Declaring a variable without a value reserves storage for it. Every scalar, pointer, string, and array variable takes one 8-byte slot. A struct stored by value takes one slot per field.
+Use `@N` in a variable initializer to reserve N bytes of stack-frame storage for that variable.
+It is a reservation directive, not an integer value assignment. The variable is initialized to
+its normal zero/default value.
 
-`@bytesreservados` tells you how many bytes the latest empty variable occupies. It can only initialize a variable declaration, and it refers to the most recent empty variable declared before it:
+The declaration order is strictly `var name type`:
 
 ```forx
 import "std";
 
-struct Point {
-    x int;
-    y int;
-}
-
-var point Point;                        // empty: reserves 16 bytes
-var pointBytes int = @bytesreservados;  // 16
-
-var count int;                          // empty: reserves 8 bytes
-var countBytes int = @bytesreservados;  // 8
-
-std.println(pointBytes);
-std.println(countBytes);
+var num int = @12;       // reserves 12 bytes for num; num starts at 0
+var next int = 42;
+std.println(num);        // 0
+std.println(next);       // 42
 ```
 
-The value has type `int`, so the target variable must be declared `int`. If no empty variable precedes it, the compiler reports `E030`.
+The byte count must be an integer literal from 8 through 1,048,576. Stack slots remain
+8-byte aligned and the complete frame is rounded up to a 16-byte boundary, so alignment
+padding may increase the total frame size. The old `@bytesreservados` form is no longer
+supported.
+
+`var num int` is valid. `var int num` is invalid; the name always precedes the type.
+Use `@N` only on a variable declaration initializer. It is not a general expression and
+does not assign the number N to the variable.
 
 ## Pointers
 

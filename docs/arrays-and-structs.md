@@ -39,4 +39,4 @@ std.println(point.x + point.y);     // 42
 trash point;
 ```
 
-A struct stored by value reserves one 8-byte slot per field, which is what `@bytesreservados` reports. Nested structs and struct fields that hold managed references are kept alive by the collector through the object that contains them.
+A typed variable can request additional stack-frame storage with `var name type = @N`. The requested reservation is at least 8 bytes and is aligned by the compiler; struct payloads continue to use the managed runtime representation. Nested structs and struct fields that hold managed references are kept alive by the collector through the object that contains them.
