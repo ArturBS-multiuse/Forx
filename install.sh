@@ -40,8 +40,7 @@ for file in \
   "$SCRIPT_DIR/bin/libforx_net_runtime.a" \
   "$SCRIPT_DIR/bin/libforx_container_runtime.a" \
   "$SCRIPT_DIR/bin/libforx_fs_runtime.a" \
-  "$SCRIPT_DIR/bin/libforx_gc_runtime.a" \
-  "$SCRIPT_DIR/bin/frx"; do
+  "$SCRIPT_DIR/bin/libforx_gc_runtime.a"; do
   if [ ! -f "$file" ]; then
     echo "Required release file is missing: $file" >&2
     exit 1
@@ -140,7 +139,11 @@ run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_net_runtime.a" "$DESTDIR
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_container_runtime.a" "$DESTDIR$LIBDIR/libforx_container_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_fs_runtime.a" "$DESTDIR$LIBDIR/libforx_fs_runtime.a"
 run_privileged install -m 0644 "$SCRIPT_DIR/bin/libforx_gc_runtime.a" "$DESTDIR$LIBDIR/libforx_gc_runtime.a"
-run_privileged install -m 0755 "$SCRIPT_DIR/bin/frx" "$DESTDIR$BINDIR/frx"
+# The source repository does not ship the separate frx project manager.
+# Release bundles may include bin/frx; install it when available.
+if [ -f "$SCRIPT_DIR/bin/frx" ]; then
+  run_privileged install -m 0755 "$SCRIPT_DIR/bin/frx" "$DESTDIR$BINDIR/frx"
+fi
 run_privileged sh -c 'printf "%s\\n" "Forx 1.0.01" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -149,7 +152,12 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 printf 'Forx 1.0.01 (Oficial) installed.\n'
-printf 'Commands: %s/forx and %s/frx\n' "$BINDIR" "$BINDIR"
 printf 'Compiler: %s/forx\n' "$BINDIR"
 printf 'Runtime libraries: %s\n' "$LIBDIR"
-printf 'Try: %s/forx --version and %s/frx doctor\n' "$BINDIR" "$BINDIR"
+if [ -f "$SCRIPT_DIR/bin/frx" ]; then
+  printf 'Project manager: %s/frx\n' "$BINDIR"
+  printf 'Try: %s/forx --version and %s/frx doctor\n' "$BINDIR" "$BINDIR"
+else
+  printf 'Note: frx is not included in this source checkout; the Forx compiler is installed without the project manager.\n'
+  printf 'Try: %s/forx --version\n' "$BINDIR"
+fi

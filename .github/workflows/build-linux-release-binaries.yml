@@ -1,0 +1,58 @@
+name: Build and commit Linux release binaries
+
+on:
+  push:
+    branches:
+      - fix/installer-release-binaries
+    paths-ignore:
+      - "bin/**"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils libssl-dev libcurl4-openssl-dev
+
+      - name: Build Forx compiler and runtime archives
+        run: |
+          set -eux
+          mkdir -p bin
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
+            src/main.cpp -o bin/forx-linux-x86_64
+
+          gcc -O2 -fPIC -pthread -c src/gc_runtime.c -o /tmp/gc_runtime.o
+          gcc -O2 -fPIC -pthread -c src/fs_runtime.c -o /tmp/fs_runtime.o
+          gcc -O2 -fPIC -pthread -c src/container_runtime.c -o /tmp/container_runtime.o
+          gcc -O2 -fPIC -pthread -c src/net_runtime.c -o /tmp/net_runtime.o
+
+          ar rcs bin/libforx_gc_runtime.a /tmp/gc_runtime.o
+          ar rcs bin/libforx_fs_runtime.a /tmp/fs_runtime.o
+          ar rcs bin/libforx_container_runtime.a /tmp/container_runtime.o
+          ar rcs bin/libforx_net_runtime.a /tmp/net_runtime.o
+
+          test -x bin/forx-linux-x86_64
+          test -s bin/libforx_gc_runtime.a
+          test -s bin/libforx_fs_runtime.a
+          test -s bin/libforx_container_runtime.a
+          test -s bin/libforx_net_runtime.a
+          bin/forx-linux-x86_64 --version
+
+      - name: Commit generated release files to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bin/forx-linux-x86_64 bin/libforx_gc_runtime.a bin/libforx_fs_runtime.a bin/libforx_container_runtime.a bin/libforx_net_runtime.a
+          if git diff --cached --quiet; then
+            echo "Release binaries are already up to date."
+          else
+            git commit -m "Add generated Linux release binaries"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
