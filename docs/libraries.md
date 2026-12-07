@@ -17,13 +17,17 @@ Forx has a small builtin core and a set of libraries that are installed on deman
 ## Installing library modules
 
 ```bash
-frx libs sync               # clone or update the ForxLibs repository
 cd my-app
-frx install math os curl    # copy the modules into fxm/
+frx install math os curl    # automatically fetch from ForxLibs, then copy into fxm/
 frx run
 ```
 
-`frx install` reads `moma` to know which modules the project depends on:
+`frx install` reads `moma` to know which modules the project depends on. When a required
+module is missing locally, Forx downloads or updates the official
+[ForxLibs repository](https://github.com/ArturBS-multiuse/ForxLibs) automatically. Running
+`frx libs sync` manually is optional and can be used to prefetch or update the repository.
+
+The manifest format is:
 
 ```json
 {
