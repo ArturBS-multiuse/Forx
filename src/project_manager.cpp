@@ -573,7 +573,10 @@ static int createProject(int argc, char** argv) {
         main << "import \"std\";\n\nstd.println(\"Hello from Forx!\");\n";
     }
     Json manifest = Json::objectValue();
-    manifest.object["manifestVersion"] = Json{Json::Kind::Number, "1"};
+    Json manifestVersion;
+    manifestVersion.kind = Json::Kind::Number;
+    manifestVersion.scalar = "1";
+    manifest.object["manifestVersion"] = std::move(manifestVersion);
     manifest.object["name"] = Json::stringValue(name);
     manifest.object["version"] = Json::stringValue("0.1.0");
     manifest.object["dependencies"] = Json::objectValue();
