@@ -38,6 +38,9 @@ jobs:
       - name: Fetch official ForxLibs modules
         run: git clone --depth 1 https://github.com/ArturBS-multiuse/ForxLibs.git /tmp/forx-libs
 
+      - name: Test automatic official library download
+        run: FORX="$PWD/bin/forx-linux-x86_64" sh ./tests/library-fetch.sh
+
       - name: Run regression suite including library installation
         env:
           LIBS: /tmp/forx-libs
