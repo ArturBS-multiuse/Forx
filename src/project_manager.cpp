@@ -808,8 +808,7 @@ int runProjectManager(int argc, char** argv) {
         if (command == "doctor") return doctorCommand(argv[0]);
         if (command == "command") return commandShortcuts(argc, argv, argv[0]);
         if (command == "run" || command == "build") {
-            const bool invokedAsFrx = fs::path(argv[0]).filename() == "frx";
-            if (invokedAsFrx || argc < 3 || !findProjectRoot().empty())
+            if (argc < 3 || !findProjectRoot().empty())
                 return runProjectBuild(command, argc, argv, argv[0]);
         }
         if (command == "--manager-help") { printManagerUsage(); return 0; }
