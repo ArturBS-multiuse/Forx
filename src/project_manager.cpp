@@ -691,7 +691,7 @@ static int doctorCommand(const char* argv0) {
         std::cout << "[fail] compiler: " << compiler << '\n';
         ok = false;
     }
-    for (const std::string tool : {"cc", "as", "git"}) {
+    for (const char* tool : {"cc", "as", "git"}) {
         if (executableOnPath(tool)) std::cout << "[ok] " << tool << '\n';
         else { std::cout << "[missing] " << tool << '\n'; ok = false; }
     }
