@@ -1,0 +1,13 @@
+# Known limitations (Forx 0.1.00)
+
+- **Platform.** The prebuilt release targets Linux x86-64 only.
+- **Native code needs frx.** `forx run` and `forx build` on a file that imports a library do not compile the library's C sources. Use `frx run` or `frx build`.
+- **Garbage collection.** The collector is conservative and automatic. `trash` is the only manual release. A programmer-tunable "semi-automatic" mode is not implemented.
+- **Pointers.** Pointer safety is not verified; invalid use can corrupt memory.
+- **Static linking.** `--static` cannot be used with programs that import `net`, `net/http`, or `net/tls`.
+- **OpenSSL development libraries.** Importing `net` (any `net/*` module) links `-lssl` and `-lcrypto`, so `libssl-dev` must be installed to build such programs.
+- **curl needs libcurl.** The runtime and development link (`libcurl.so`) must be installed. `curl` state (status, last error) is process-wide.
+- **Modules need git.** The default Modules Location is a git clone of ForxLibs; offline machines need a local checkout.
+- **Diagnostics are compact.** Messages are hidden unless `FORX_VERBOSE=1`.
+- **Performance.** The code generator is simple; see [benchmark.md](benchmark.md).
+- **Legacy extension.** `.fg` source files are still accepted.

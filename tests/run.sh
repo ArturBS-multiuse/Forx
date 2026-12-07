@@ -1,0 +1,66 @@
+#!/bin/sh
+# Regression suite for the Forx toolchain.
+#   examples/*.fx             builtin-only programs; output must match tests/expected/
+#   examples/libraries/*.fx   programs that use ForxLibs modules; installed with frx first
+#   tests/negative/*.fx       programs that must be rejected at compile time
+# Environment: FORX (compiler), FRX (manager), LIBS (ForxLibs checkout; libraries are skipped if unset).
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+FORX=${FORX:-"$ROOT/bin/forx-linux-x86_64"}
+FRX=${FRX:-"$ROOT/bin/frx"}
+LIBS=${LIBS:-}
+[ -x "$FORX" ] || { echo "compiler not found: $FORX (set FORX)" >&2; exit 1; }
+
+pass=0; fail=0
+note_pass() { pass=$((pass + 1)); }
+note_fail() { echo "FAIL: $1"; fail=$((fail + 1)); }
+
+for src in "$ROOT"/examples/*.fx; do
+  name=$(basename "$src" .fx)
+  actual=$(mktemp)
+  if "$FORX" run "$src" > "$actual" 2>/dev/null && cmp -s "$actual" "$ROOT/tests/expected/$name.out"; then note_pass; else note_fail "example $name"; fi
+  rm -f "$actual"
+done
+
+if [ -n "$LIBS" ] && [ -d "$LIBS" ]; then
+  work=$(mktemp -d)
+  # Serve a fixed file so the curl example's output is deterministic.
+  mkdir -p "$work/www" && echo "hello from the local test server" > "$work/www/hello.txt"
+  (cd "$work/www" && exec python3 -m http.server 18765 --bind 127.0.0.1 >/dev/null 2>&1) &
+  server=$!
+  sleep 1
+  export FORX_EXAMPLE_URL="http://127.0.0.1:18765/hello.txt"
+  export FORX_COMPILER="$FORX"
+  export XDG_CONFIG_HOME="$work/config"
+  mkdir -p "$XDG_CONFIG_HOME/forx"
+  printf '{"Modules Location": "%s"}\n' "$LIBS" > "$XDG_CONFIG_HOME/forx/config.json"
+  for src in "$ROOT"/examples/libraries/*.fx; do
+    name=$(basename "$src" .fx)
+    proj="$work/proj-$name"
+    mkdir -p "$proj"
+    printf '{"manifestVersion":1,"name":"%s","version":"0.1.0","dependencies":{"math":{},"os":{},"curl":{}}}\n' "$name" > "$proj/moma"
+    cp "$src" "$proj/main.fx"
+    actual="$work/$name.actual"
+    if (cd "$proj" && "$FRX" install >/dev/null && "$FRX" run > "$actual" 2>/dev/null) && cmp -s "$actual" "$ROOT/tests/expected/libraries/$name.out"; then
+      note_pass
+    else
+      note_fail "library example $name"
+    fi
+  done
+  kill "$server" 2>/dev/null || true
+  rm -rf "$work"
+else
+  echo "skipping library examples (set LIBS to a ForxLibs checkout)"
+fi
+
+for src in "$ROOT"/tests/negative/*.fx; do
+  name=$(basename "$src" .fx)
+  if FORX_VERBOSE=1 "$FORX" run "$src" > /dev/null 2>&1; then
+    note_fail "negative case accepted: $name"
+  else
+    note_pass
+  fi
+done
+
+echo "passed: $pass  failed: $fail"
+[ "$fail" -eq 0 ]
