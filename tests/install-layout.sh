@@ -46,6 +46,15 @@ if ! cmp -s "$WORK/path.out" "$ROOT/tests/expected/hello.out"; then
   diff -u "$ROOT/tests/expected/hello.out" "$WORK/path.out" || true
   exit 1
 fi
+if ! PATH="$STAGE/usr/local/bin:$PATH" frx run "$ROOT/examples/hello.fx" > "$WORK/frx-path.out"; then
+  echo "frx could not run a standalone source file." >&2
+  exit 1
+fi
+if ! cmp -s "$WORK/frx-path.out" "$ROOT/tests/expected/hello.out"; then
+  echo "frx and forx produced different standalone output." >&2
+  diff -u "$WORK/path.out" "$WORK/frx-path.out" || true
+  exit 1
+fi
 
 # Both command names expose the same project workflow.
 PROJECT="$WORK/project"
