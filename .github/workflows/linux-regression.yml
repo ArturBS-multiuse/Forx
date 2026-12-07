@@ -47,4 +47,4 @@ jobs:
         run: FORX="$PWD/bin/forx-linux-x86_64" sh ./tests/run.sh
 
       - name: Test staged installation
-        run: sh ./tests/install-layout.sh
+        run: sh -x ./tests/install-layout.sh
