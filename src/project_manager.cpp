@@ -590,7 +590,7 @@ static int createProject(int argc, char** argv) {
     {
         std::ofstream main(mainFile, std::ios::binary | std::ios::trunc);
         if (!main) throw std::runtime_error("cannot create " + mainFile.string());
-        main << "import \"std\";\n\nstd.println(\"Hello from Forx!\");\n";
+        main << "import \"std\";\n\nstd.println(\"Hello, world!\");\n";
     }
     Json manifest = Json::objectValue();
     Json manifestVersion;
