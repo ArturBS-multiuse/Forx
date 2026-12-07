@@ -88,6 +88,8 @@ DESTDIR="$STAGE" sh "$ROOT/uninstall.sh" >/dev/null
 [ ! -e "$FRX" ]
 [ ! -L "$FRX" ]
 [ ! -e "$LIBDIR/libforx_gc_runtime.a" ]
-[ ! -d "$WORK/project" ]
+# Uninstall must preserve user project files while removing only the staged installation.
+[ -d "$WORK/project" ]
+[ -f "$WORK/project/main.fx" ]
 
 echo "install layout: passed"
