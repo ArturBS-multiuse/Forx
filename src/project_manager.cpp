@@ -467,6 +467,8 @@ static std::vector<std::string> requestedModules(int argc, char** argv, int firs
     return modules;
 }
 
+static int syncLibraries(bool quiet = false);
+
 static void installModules(const fs::path& projectRoot,
                            const std::vector<std::string>& requested,
                            bool force,
@@ -476,11 +478,30 @@ static void installModules(const fs::path& projectRoot,
         if (!quiet) std::cout << "No dependencies to install.\n";
         return;
     }
+
+    bool needsDownload = false;
+    for (const auto& module : modules) {
+        if (!safeModuleName(module)) throw std::runtime_error("invalid module name: " + module);
+        const fs::path installed = projectRoot / "fxm" / module;
+        if (force || !fs::is_directory(installed)) needsDownload = true;
+    }
+
     const fs::path registry = modulesLocation();
+    if (needsDownload) {
+        const Json config = loadConfig();
+        const bool customLocation = !stringField(config, "Modules Location").empty();
+        // The default registry is the official ForxLibs checkout. Fetch it automatically
+        // when a project needs a module; explicit non-Git local paths remain supported.
+        if (!customLocation || fs::exists(registry / ".git")) {
+            const int status = syncLibraries(quiet);
+            if (status != 0)
+                throw std::runtime_error("could not download modules from the official ForxLibs repository");
+        }
+    }
+
     const fs::path projectModules = projectRoot / "fxm";
     fs::create_directories(projectModules);
     for (const auto& module : modules) {
-        if (!safeModuleName(module)) throw std::runtime_error("invalid module name: " + module);
         const fs::path installed = projectModules / module;
         if (fs::is_directory(installed) && !force) {
             if (!quiet) std::cout << "Already installed: " << module << '\n';
@@ -489,7 +510,7 @@ static void installModules(const fs::path& projectRoot,
         const fs::path source = registry / module;
         if (!fs::is_directory(source)) {
             throw std::runtime_error("module '" + module + "' was not found in " + registry.string() +
-                                     "; run 'forx libs sync' first or set 'Modules Location' in config");
+                                     "; check the module name or configure a valid 'Modules Location'");
         }
         (void)readModuleMetadata(source);
         const fs::path temporary = projectModules / (module + ".installing");
@@ -624,7 +645,7 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
     if (!fs::is_regular_file(source)) throw std::runtime_error("source file not found: " + source.string());
 
     // Resolve manifest dependencies before invoking the compiler. Already-installed
-    // modules are kept in place; missing modules are copied from the configured registry.
+    // modules are kept in place; missing modules are fetched from the official registry.
     installModules(root, {}, false, true);
     std::vector<std::string> objects, libraries;
     compileNativeModules(root, objects, libraries);
@@ -655,22 +676,22 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
     return runCompilerProcess(command);
 }
 
-static int syncLibraries() {
+static int syncLibraries(bool quiet) {
     const fs::path target = modulesLocation();
     const fs::path parent = target.parent_path();
     fs::create_directories(parent);
     if (fs::exists(target / ".git")) {
-        const int status = runProcess({"git", "-C", target.string(), "pull", "--ff-only"});
+        const int status = runProcess({"git", "-C", target.string(), "pull", "--ff-only", "--quiet"});
         if (status != 0) return status;
     } else {
         if (fs::exists(target) && !fs::is_empty(target))
             throw std::runtime_error("Modules Location exists but is not a Git checkout: " + target.string());
         if (fs::exists(target)) fs::remove(target);
-        const int status = runProcess({"git", "clone", "--depth", "1",
+        const int status = runProcess({"git", "clone", "--depth", "1", "--quiet",
                                        "https://github.com/ArturBS-multiuse/ForxLibs.git", target.string()});
         if (status != 0) return status;
     }
-    std::cout << "Modules synchronized: " << target.string() << '\n';
+    if (!quiet) std::cout << "Official ForxLibs synchronized: " << target.string() << '\n';
     return 0;
 }
 
@@ -800,7 +821,7 @@ int runProjectManager(int argc, char** argv) {
         if (command == "libs") {
             if (argc < 3) throw std::runtime_error("usage: forx libs sync|path");
             const std::string action = argv[2];
-            if (action == "sync") return syncLibraries();
+            if (action == "sync") return syncLibraries(false);
             if (action == "path") { std::cout << modulesLocation().string() << '\n'; return 0; }
             throw std::runtime_error("unknown libs action: " + action);
         }

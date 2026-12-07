@@ -51,28 +51,30 @@ The generated `moma` manifest uses this format:
 }
 ```
 
-Add modules under `dependencies`, synchronize the official module repository, and install them:
+Add modules under `dependencies` and install them:
 
 ```bash
-forx libs sync
 forx install
 forx run
 forx build
 ```
 
-The same workflow works with `frx`:
+The first install automatically downloads the official
+[ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository. Later installs update that
+checkout when a project needs a module that is not already installed. The same workflow works
+with `frx`:
 
 ```bash
-frx libs sync
 frx init hello
 cd hello
-frx install
+frx install math
 frx run
 ```
 
 `install` reads dependency names from `moma`. Explicit module names can also be installed
 without first adding them to the manifest. `--force` replaces an already installed module.
-Modules are copied from the configured Modules Location into the project's `fxm/` directory.
+Modules are copied from the official ForxLibs checkout into the project's `fxm/` directory.
+A custom `Modules Location` can point to a local module directory or a Git checkout.
 
 When `run` or `build` is used inside a project (a directory containing `moma`), the CLI
 resolves missing manifest dependencies, compiles each installed module's native sources from
@@ -102,9 +104,11 @@ source path selects a different project entry file.
 
 ## Module repository and configuration
 
-`forx libs sync` clones the official
-[ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository. If the checkout already
-exists, it is updated with `git pull --ff-only`.
+`forx libs sync` optionally downloads or updates the official
+[ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository ahead of time. It is not
+required before `forx install`: module installation fetches the repository automatically when
+the required module is missing from the local checkout. Existing Git checkouts are updated with
+`git pull --ff-only`.
 
 The default Modules Location is:
 
