@@ -89,18 +89,15 @@ The GitHub source checkout includes the compiler and runtime binaries generated 
 `frx` as an alias of `forx`, so project management and compiler commands are available through
 either name.
 
-To use library modules, fetch the [ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository:
-
-```bash
-frx libs sync
-```
+Library modules are downloaded automatically from the official
+[ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository when you run
+`frx install`. You can also run `frx libs sync` to prefetch or update the repository manually.
 
 `curl` also needs the libcurl development link (`libcurl4-openssl-dev` on Debian/Ubuntu, `libcurl-devel` on Fedora).
 
 ## Quick start
 
 ```bash
-forx libs sync
 forx init hello && cd hello
 ```
 
