@@ -36,4 +36,4 @@ jobs:
           ar rcs bin/libforx_net_runtime.a /tmp/net_runtime.o
 
       - name: Run regression suite
-        run: FORX="$PWD/bin/forx-linux-x86_64" ./tests/run.sh
+        run: FORX="$PWD/bin/forx-linux-x86_64" sh ./tests/run.sh
