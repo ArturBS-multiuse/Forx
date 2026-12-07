@@ -1,75 +1,155 @@
-# Command-line tools
+# Command-line interface
 
-Forx ships two commands: `forx` (the compiler) and `frx` (project and library manager).
+Forx ships one CLI executable with two command names: `forx` and `frx`.
+The installer places the executable at `forx` and creates `frx` as a symlink to it.
+Both names support the same commands; `frx` is kept as a compatibility alias.
 
-## forx
+## Commands
+
+### Project management
 
 ```bash
-forx run program.fx                 # compile to a temporary executable and run it
-forx build program.fx -o program    # write a native executable
-forx build program.fx --emit-asm    # also keep program.s
-forx build program.fx --static      # static linking (not with net imports)
-forx build program.fx --strip       # strip symbols
-forx check program.fx               # parse and type-check only
-forx --version
-forx --help
+forx init [dir] [--name NAME] [--force]
+forx install [module ...] [--force]
+forx run [source]
+forx build [source] [-o output] [--emit-asm] [--static] [--strip]
+forx libs sync
+forx libs path
+forx config
+forx config set "Modules Location" /path/to/ForxLibs
+forx config edit
+forx doctor
+forx command create NAME [project]
+forx command delete NAME
+forx command list [NAME]
 ```
 
-Source files may use `.fx` (preferred), `.frx`, or the legacy `.fg`.
+Every project contains:
 
-Errors print `line:column CODE`. Set `FORX_VERBOSE=1` to also print the message. Codes are in [error-table.md](error-table.md).
+- `main.fx`: the default program.
+- `moma`: the JSON dependency manifest.
+- `fxm/`: installed project modules.
+- `build/`: generated executables and native module objects.
 
-## frx
+A new project can be created with either command name:
 
-| Command | Purpose |
-|---|---|
-| `frx init [dir] [--name N] [--force]` | Create a project: `main.fx`, `moma`, `fxm/`, `build/`. |
-| `frx run [source]` | Compile and run the project (default `main.fx`). |
-| `frx build [source] [-o out] [--emit-asm]` | Build the project executable into `build/`. |
-| `frx install [module ...] [--force]` | Copy modules from `moma` (or the named ones) into `fxm/`. `--force` replaces existing copies. |
-| `frx libs sync` | Clone ForxLibs, or update it with `git pull --ff-only`. |
-| `frx libs path` | Print the Modules Location. |
-| `frx config` | Show the configuration. |
-| `frx config set KEY VALUE` | Change a setting, such as `"Modules Location"`. |
-| `frx config edit` | Edit settings interactively. |
-| `frx doctor` | Check the compiler, `cc`, `as`, `git`, and the module library. |
-| `frx command create\|delete\|list NAME [project]` | Manage shell shortcuts in `~/.local/bin`. |
+```bash
+forx init hello
+cd hello
+```
 
-### Typical session
+The generated `moma` manifest uses this format:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "hello",
+  "version": "0.1.0",
+  "dependencies": {
+    "math": {}
+  }
+}
+```
+
+Add modules under `dependencies`, synchronize the official module repository, and install them:
+
+```bash
+forx libs sync
+forx install
+forx run
+forx build
+```
+
+The same workflow works with `frx`:
 
 ```bash
 frx libs sync
-frx init my-app && cd my-app
-# add the dependencies to moma, then:
+frx init hello
+cd hello
 frx install
 frx run
 ```
 
-### Environment variables
+`install` reads dependency names from `moma`. Explicit module names can also be installed
+without first adding them to the manifest. `--force` replaces an already installed module.
+Modules are copied from the configured Modules Location into the project's `fxm/` directory.
+
+When `run` or `build` is used inside a project (a directory containing `moma`), the CLI
+resolves missing manifest dependencies, compiles each installed module's native sources from
+`module.json`, and passes the resulting object files and native link libraries to the compiler.
+The executable produced by `build` is placed in `build/` by default.
+
+### Compiler commands
+
+Outside a project, the compiler commands operate directly on source files:
+
+```bash
+forx run program.fx
+forx build program.fx -o program
+forx build program.fx --emit-asm
+forx build program.fx --static
+forx build program.fx --strip
+forx check program.fx
+forx --version
+forx --help
+```
+
+Source files may use `.fx` (preferred), `.frx`, or the legacy `.fg` extension.
+
+Inside a project, `forx run`, `forx build`, `frx run`, and `frx build` use the project
+workflow so that installed native modules are compiled and linked automatically. Supplying a
+source path selects a different project entry file.
+
+## Module repository and configuration
+
+`forx libs sync` clones the official
+[ForxLibs](https://github.com/ArturBS-multiuse/ForxLibs) repository. If the checkout already
+exists, it is updated with `git pull --ff-only`.
+
+The default Modules Location is:
+
+```text
+~/.local/share/forx/modules
+```
+
+Override it with:
+
+```bash
+forx config set "Modules Location" /absolute/path/to/ForxLibs
+```
+
+The configuration file is `$XDG_CONFIG_HOME/forx/config.json`, or
+`~/.config/forx/config.json` when `XDG_CONFIG_HOME` is not set.
+
+## Environment variables
 
 | Variable | Effect |
 |---|---|
-| `FORX_COMPILER` | Path to the `forx` executable that `frx` uses. |
-| `FORX_VERBOSE` | `1` adds the message text to compiler errors. |
-| `FX_MODULES` | Extra module search paths, separated by `:`. |
-| `FRX_BIN_DIR` | Where `frx command` places shortcuts (default `~/.local/bin`). |
-| `XDG_CONFIG_HOME` | Parent of the `forx/config.json` settings file. |
-| `CC` | C compiler for native module code (default `cc`). |
-| `LIBRARY_PATH` | Extra link search directories (for example, a local `libcurl.so`). |
+| `FORX_COMPILER` | Override the executable used by the project manager. |
+| `FORX_VERBOSE` | Set to `1` to show detailed compiler diagnostics. |
+| `FX_MODULES` | Additional module search paths, separated by `:`. |
+| `FRX_BIN_DIR` | Directory used by `forx command` for shell shortcuts (default `~/.local/bin`). |
+| `XDG_CONFIG_HOME` | Parent directory of the Forx configuration directory. |
+| `XDG_DATA_HOME` | Parent directory used for the default Modules Location. |
+| `CC` | C compiler for native module sources (default `cc`). |
+| `LIBRARY_PATH` | Additional native library search directories. |
 
-## Installed executable and runtime layout
+## Installation layout
 
-On the default Linux x86-64 installation, `install.sh` places the compiler as a real executable
-at `/usr/local/bin/forx` (not a symlink). The `frx` manager is installed at
-`/usr/local/bin/frx`. Static runtime archives are stored in `/usr/local/lib/forx` and discovered
-relative to the compiler executable. For a custom prefix, the default layout is `<prefix>/bin`
-and `<prefix>/lib/forx`. Set `FORX_RUNTIME_DIR` when the runtime archive directory is customized.
+On Linux x86-64, `install.sh` installs:
 
-Package builders can stage the same layout without modifying the host by setting `DESTDIR`:
+- `<prefix>/bin/forx`: compiler and project manager.
+- `<prefix>/bin/frx`: symlink to `forx`.
+- `<prefix>/lib/forx/`: static runtime archives.
+
+The default prefix is `/usr/local`. Runtime archives are discovered relative to the real
+executable path. Set `FORX_RUNTIME_DIR` when using a custom runtime archive directory.
+
+Package builders can stage an installation without modifying the host:
 
 ```bash
 DESTDIR="$PWD/pkgroot" ./install.sh --no-deps
 ```
 
-The staged compiler will be at `pkgroot/usr/local/bin/forx` and its runtime archives at
-`pkgroot/usr/local/lib/forx`.
+The staged commands are placed in `pkgroot/usr/local/bin/`, and runtime archives are placed in
+`pkgroot/usr/local/lib/forx/`.
