@@ -35,7 +35,12 @@ jobs:
           ar rcs bin/libforx_container_runtime.a /tmp/container_runtime.o
           ar rcs bin/libforx_net_runtime.a /tmp/net_runtime.o
 
-      - name: Run regression suite
+      - name: Fetch official ForxLibs modules
+        run: git clone --depth 1 https://github.com/ArturBS-multiuse/ForxLibs.git /tmp/forx-libs
+
+      - name: Run regression suite including library installation
+        env:
+          LIBS: /tmp/forx-libs
         run: FORX="$PWD/bin/forx-linux-x86_64" sh ./tests/run.sh
 
       - name: Test staged installation
