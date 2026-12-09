@@ -50,28 +50,14 @@ def compile_case(compiler: Path, source: Path, output: Path) -> None:
     run_checked([str(compiler), "build", str(source), "-o", str(output)])
 
 
-def measure(binary: Path, expected: str, runs: int) -> tuple[float, list[float]]:
-    warmup = run_checked([str(binary)], timeout=180)
-    actual = warmup.stdout.strip()
+def verify_output(binary: Path, expected: str) -> None:
+    result = run_checked([str(binary)], timeout=180)
+    actual = result.stdout.strip()
     if actual != expected:
         raise RuntimeError(
             f"{binary.name} produced {actual!r}; expected {expected!r}. "
-            f"stderr: {warmup.stderr}"
+            f"stderr: {result.stderr}"
         )
-
-    samples: list[float] = []
-    for _ in range(runs):
-        started = time.perf_counter_ns()
-        result = run_checked([str(binary)], timeout=180)
-        elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
-        actual = result.stdout.strip()
-        if actual != expected:
-            raise RuntimeError(
-                f"{binary.name} produced {actual!r}; expected {expected!r}. "
-                f"stderr: {result.stderr}"
-            )
-        samples.append(elapsed_ms)
-    return statistics.median(samples), samples
 
 
 def cpu_model() -> str:
@@ -116,8 +102,8 @@ def main() -> int:
             # Alternate timing order to reduce systematic thermal/order bias.
             base_samples: list[float] = []
             candidate_samples: list[float] = []
-            measure(base_binary, expected, 1)
-            measure(candidate_binary, expected, 1)
+            verify_output(base_binary, expected)
+            verify_output(candidate_binary, expected)
             for iteration in range(runs):
                 order = (
                     ((baseline, base_binary, base_samples), (candidate, candidate_binary, candidate_samples))
