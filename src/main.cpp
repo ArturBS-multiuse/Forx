@@ -1947,7 +1947,7 @@ public:
         out << ".intel_syntax noprefix\n";
         out << ".section .rodata\n" << data_.str();
         out << ".section .bss\n";
-        out << ".align 8\n__fg_scan_i64: .zero 8\n__fg_scan_f64: .zero 8\n__fg_inputbuf: .zero 4096\n__forx_ipcheck_buffer: .zero 4\n";
+        out << ".align 8\n__fg_scan_i64: .zero 8\n__fg_scan_f64: .zero 8\n__fg_inputbuf: .zero 4096\n__forx_ipcheck_buffer: .zero 4\n__forx_handler_top: .zero 8\n";
         out << ".text\n";
         for (const auto& p : project_.ordered) for (const auto& fn : p->functions)
             if (fn->isExtern) out << ".extern " << fn->externalSymbol << "\n";
@@ -1973,6 +1973,17 @@ private:
     std::string returnLabel_;
     int currentDeferMarkOffset_ = 0;
     std::vector<int> currentSymbols_;
+    struct LoopTarget { std::string breakLabel; std::string continueLabel; size_t tryDepth = 0; };
+    std::vector<LoopTarget> loopTargets_;
+    std::vector<int> activeTryHandlerSymbols_;
+
+    void emitRestoreTryHandlers(size_t keepDepth = 0) {
+        for (size_t i = activeTryHandlerSymbols_.size(); i > keepDepth; --i) {
+            const int off = offsetOf(activeTryHandlerSymbols_[i - 1]);
+            text_ << "  mov r11, QWORD PTR [rbp-" << off << "]\n";
+            text_ << "  mov QWORD PTR [rip+__forx_handler_top], r11\n";
+        }
+    }
 
     std::string stringLabel(const std::string& value) {
         auto found = stringLabels_.find(value);
@@ -2068,6 +2079,8 @@ private:
         currentSymbols_ = fn.symbols;
         currentDeferMarkOffset_ = hiddenSlotOffset();
         stackDepth_ = 0;
+        loopTargets_.clear();
+        activeTryHandlerSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
         const std::string label = functionLabel(fn.module.empty() ? fn.name : fn.module + "." + fn.name);
         returnLabel_ = newLabel("return");
@@ -2095,6 +2108,8 @@ private:
         currentSymbols_ = sema_.mainSymbols();
         currentDeferMarkOffset_ = hiddenSlotOffset();
         stackDepth_ = 0;
+        loopTargets_.clear();
+        activeTryHandlerSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
         text_ << ".globl main\n.type main, @function\nmain:\n";
         text_ << "  push rbp\n  mov rbp, rsp\n";
@@ -2231,6 +2246,14 @@ private:
                 }
                 break;
             }
+            case Stmt::Break:
+            case Stmt::Continue: {
+                if (loopTargets_.empty()) throw std::runtime_error("internal compiler error: loop transfer without target");
+                const LoopTarget& target = loopTargets_.back();
+                emitRestoreTryHandlers(target.tryDepth);
+                text_ << "  jmp " << (s->kind == Stmt::Break ? target.breakLabel : target.continueLabel) << "\n";
+                break;
+            }
             case Stmt::Return:
                 if (s->expr) {
                     if (s->boxAnyReturn) genAnyBox(s->expr);
@@ -2240,6 +2263,7 @@ private:
                 emitRunDefers();
                 emitClearCurrentSymbols();
                 emitPop("rax");
+                emitRestoreTryHandlers();
                 text_ << "  jmp " << returnLabel_ << "\n";
                 break;
             case Stmt::If: {
@@ -2261,19 +2285,25 @@ private:
                 text_ << start << ":\n";
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << end << "\n";
+                loopTargets_.push_back({end, start, activeTryHandlerSymbols_.size()});
                 for (const auto& child : s->body) genStmt(child);
+                loopTargets_.pop_back();
                 emitClearSymbols(s->scopeSymbols);
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 break;
             }
             case Stmt::For: {
                 std::string start = newLabel("for");
+                std::string stepLabel = newLabel("for_step");
                 std::string end = newLabel("endfor");
                 if (s->init) genStmt(s->init);
                 text_ << start << ":\n";
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << end << "\n";
+                loopTargets_.push_back({end, stepLabel, activeTryHandlerSymbols_.size()});
                 for (const auto& child : s->body) genStmt(child);
+                loopTargets_.pop_back();
+                text_ << stepLabel << ":\n";
                 if (s->step) genStmt(s->step);
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 emitClearSymbols(s->scopeSymbols);
@@ -2284,6 +2314,81 @@ private:
                 text_ << "  mov QWORD PTR [rbp-" << offsetOf(s->withSymbol) << "], rax\n";
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                break;
+            }
+            case Stmt::Try: {
+                const int handlerOff = offsetOf(s->tryHandlerSymbol);
+                const int catchOff = offsetOf(s->catchSymbol);
+                const std::string catchLabel = newLabel("catch");
+                const std::string endLabel = newLabel("endtry");
+                text_ << "  mov rax, QWORD PTR [rip+__forx_handler_top]\n";
+                text_ << "  mov QWORD PTR [rbp-" << handlerOff << "], rax\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff - 8) << "], rbp\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff - 16) << "], rsp\n";
+                text_ << "  lea rax, [rip+" << catchLabel << "]\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff - 24) << "], rax\n";
+                text_ << "  lea rax, [rbp-" << catchOff << "]\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff - 32) << "], rax\n";
+                emitCall("forx_defer_mark");
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff - 40) << "], rax\n";
+                text_ << "  lea rax, [rbp-" << handlerOff << "]\n";
+                text_ << "  mov QWORD PTR [rip+__forx_handler_top], rax\n";
+                activeTryHandlerSymbols_.push_back(s->tryHandlerSymbol);
+                if (s->init) genStmt(s->init);
+                else for (const auto& child : s->body) genStmt(child);
+                activeTryHandlerSymbols_.pop_back();
+                text_ << "  mov rax, QWORD PTR [rbp-" << handlerOff << "]\n";
+                text_ << "  mov QWORD PTR [rip+__forx_handler_top], rax\n";
+                emitClearSymbols(s->scopeSymbols);
+                text_ << "  jmp " << endLabel << "\n" << catchLabel << ":\n";
+                emitClearSymbols(s->scopeSymbols);
+                for (const auto& child : s->elseBody) genStmt(child);
+                emitClearSymbols(s->elseScopeSymbols);
+                text_ << endLabel << ":\n";
+                break;
+            }
+            case Stmt::Compare: {
+                const int subjectOff = offsetOf(s->compareSymbol);
+                const std::string endLabel = newLabel("endcompare");
+                std::vector<std::string> armLabels;
+                int defaultArm = -1;
+                for (size_t i = 0; i < s->compareArms.size(); ++i) {
+                    armLabels.push_back(newLabel("compare_case"));
+                    if (s->compareArms[i].noone) defaultArm = static_cast<int>(i);
+                }
+                genExpr(s->expr);
+                text_ << "  mov QWORD PTR [rbp-" << subjectOff << "], rax\n";
+                for (size_t i = 0; i < s->compareArms.size(); ++i) {
+                    const auto& arm = s->compareArms[i];
+                    if (arm.noone) continue;
+                    auto lhs = std::make_shared<Expr>();
+                    lhs->kind = Expr::Name;
+                    lhs->text = "<compare>";
+                    lhs->symbol = s->compareSymbol;
+                    lhs->type = sema_.symbolType(s->compareSymbol);
+                    lhs->line = s->line;
+                    lhs->column = s->column;
+                    auto equality = std::make_shared<Expr>();
+                    equality->kind = Expr::Binary;
+                    equality->text = "==";
+                    equality->left = lhs;
+                    equality->right = arm.value;
+                    equality->type = {"bool", 0};
+                    equality->line = arm.value->line;
+                    equality->column = arm.value->column;
+                    genBinary(equality);
+                    text_ << "  test rax, rax\n  jnz " << armLabels[i] << "\n";
+                }
+                if (defaultArm >= 0) text_ << "  jmp " << armLabels[static_cast<size_t>(defaultArm)] << "\n";
+                else text_ << "  jmp " << endLabel << "\n";
+                for (size_t i = 0; i < s->compareArms.size(); ++i) {
+                    text_ << armLabels[i] << ":\n";
+                    for (const auto& child : s->compareArms[i].body) genStmt(child);
+                    emitClearSymbols(s->compareArms[i].scopeSymbols);
+                    text_ << "  jmp " << endLabel << "\n";
+                }
+                emitClearSymbols(s->scopeSymbols);
+                text_ << endLabel << ":\n";
                 break;
             }
         }
