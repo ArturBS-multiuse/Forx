@@ -1,16 +1,16 @@
-# Forx 1.0.01
+# Forx 1.2.00
 
 Forx is a small, statically compiled language for Linux x86-64. It has a builtin core for printing, arrays, files, and networking, automatic memory management, and a library system that adds `math`, `os`, and `curl` on demand.
 
 ## Created by
 
-This first release (version 1.0.01) was created collaboratively by free language models:
+The original release (1.0.01) was created collaboratively by free language models:
 
 - **Grok** — Documentation manager
 - **ChatGPT** — Programmer and tester
 - **Claude** — Programmer
 
-The current version took approximately **336 hours** of development effort to complete the first version.
+The original release took approximately **336 hours** of development effort to complete.
 
 ## How Forx works
 
@@ -214,7 +214,7 @@ Runs the builtin examples, the library examples (through `frx install`), and neg
 
 ## Migrating from 1.0.2
 
-| 1.0.2 | 1.0.01 |
+| 1.0.2 | 1.2.00 |
 |-------|--------|
 | `import "console";` / `console.println(x)` | `import "std";` / `std.println(x)` |
 | `import "memory";` / `memory.alloc(...)` | Remove. Memory is automatic; use `trash` to release early. |
