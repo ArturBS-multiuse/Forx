@@ -258,8 +258,16 @@ struct Expr {
     int line = 1, column = 1;
 };
 
+struct CompareArm {
+    ExprPtr value;
+    bool noone = false;
+    std::vector<StmtPtr> body;
+    std::vector<int> scopeSymbols;
+};
+
 struct Stmt {
-    enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For, Defer, Trash, With } kind;
+    enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For,
+                Break, Continue, Defer, Trash, With, Try, Compare } kind;
     std::string name;
     std::string op;
     Type declaredType;
@@ -268,9 +276,13 @@ struct Stmt {
     bool boxAnyReturn = false;
     int symbol = -1;
     int withSymbol = -1;
+    int tryHandlerSymbol = -1;
+    int catchSymbol = -1;
+    int compareSymbol = -1;
     ExprPtr expr, expr2;
     StmtPtr init, step;
     std::vector<StmtPtr> body, elseBody;
+    std::vector<CompareArm> compareArms;
     std::vector<int> scopeSymbols, elseScopeSymbols;
     int line = 1, column = 1;
 };
@@ -476,6 +488,46 @@ private:
         return s;
     }
 
+    StmtPtr parseTry(const Token& start) {
+        auto s = makeStmt(Stmt::Try, start);
+        if (match("with")) {
+            s->init = parseWith(previous());
+        } else {
+            auto block = parseBlock();
+            s->body = block->body;
+        }
+        consume("catch", "expected 'catch error as name' after try block");
+        consume("error", "expected 'error' after catch");
+        consume("as", "expected 'as' after catch error");
+        if (!checkKind(Token::Identifier)) error("expected a catch variable name");
+        s->name = advance().text;
+        auto catchBlock = parseBlock();
+        s->elseBody = catchBlock->body;
+        return s;
+    }
+
+    StmtPtr parseCompare(const Token& start) {
+        auto s = makeStmt(Stmt::Compare, start);
+        s->expr = parseExpression();
+        consume("{", "expected '{' after compare expression");
+        while (!check("}") && !checkEnd()) {
+            CompareArm arm;
+            if (match("noone")) {
+                arm.noone = true;
+            } else {
+                arm.value = parseExpression();
+            }
+            consume("->", "expected '->' after compare case");
+            auto block = parseBlock();
+            arm.body = block->body;
+            match(";");
+            s->compareArms.push_back(std::move(arm));
+        }
+        consume("}", "expected '}' after compare cases");
+        if (s->compareArms.empty()) error("compare requires at least one case");
+        return s;
+    }
+
     StmtPtr parseStatement() {
         if (match("{")) {
             --current_;
@@ -496,6 +548,20 @@ private:
             consume(";", "expected ';' after trash statement");
             return s;
         }
+        if (match("break")) {
+            Token t = previous();
+            auto s = makeStmt(Stmt::Break, t);
+            consume(";", "expected ';' after break");
+            return s;
+        }
+        if (match("continue")) {
+            Token t = previous();
+            auto s = makeStmt(Stmt::Continue, t);
+            consume(";", "expected ';' after continue");
+            return s;
+        }
+        if (match("try")) return parseTry(previous());
+        if (match("compare")) return parseCompare(previous());
         if (match("return")) {
             Token t = previous();
             auto s = makeStmt(Stmt::Return, t);
@@ -1039,6 +1105,7 @@ public:
         pushScope();
         mainSymbols_.clear();
         inFunction_ = false;
+        loopDepth_ = 0;
         for (const auto& stmt : project_.root->statements) checkStmt(stmt);
     }
 
@@ -1088,6 +1155,7 @@ private:
     std::string currentModule_;
     Function* currentFunction_ = nullptr;
     bool inFunction_ = false;
+    int loopDepth_ = 0;
 
     std::string functionKey(const Function& fn) const {
         return fn.module.empty() ? fn.name : fn.module + "." + fn.name;
@@ -1124,12 +1192,13 @@ private:
         scope[alias] = shared;
         return shared.id;
     }
-    int declareWithStorage(const Type& type) {
+    int declareWithStorage(const Type& type, size_t bytes = 8) {
         const int id = nextSymbol_++;
         if (inFunction_) currentFunction_->symbols.push_back(id);
         else mainSymbols_.push_back(id);
         scopeSymbols_.back().push_back(id);
         symbolTypes_[id] = type;
+        symbolStorageBytes_[id] = bytes;
         return id;
     }
     bool importedStd(const std::string& name) const {
@@ -1168,6 +1237,7 @@ private:
     void checkFunction(const std::shared_ptr<Function>& fn) {
         currentFunction_ = fn.get();
         inFunction_ = true;
+        loopDepth_ = 0;
         fn->symbols.clear();
         scopes_.clear();
         scopeSymbols_.clear();
@@ -1305,8 +1375,7 @@ private:
                 } else {
                     if (!isNumericCompatible(left, right)) fail("operator '" + op + "' requires matching numeric operands", e->line, e->column);
                     if (op == "%" && left.base != "int") fail("'%' is only available for int values", e->line, e->column);
-                    if ((op == "/" || op == "%") && right.base == "int" && e->right->kind == Expr::IntLiteral && e->right->intValue == 0)
-                        fail("division by zero is not allowed", e->line, e->column);
+                    // Division by zero is a runtime error (E045), so it can be caught by try/catch.
                     e->type = left;
                 }
                 return e->type;
@@ -1737,7 +1806,12 @@ private:
             case Stmt::While: {
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("while condition must be bool", s->line, s->column);
-                pushScope(); for (const auto& child : s->body) checkStmt(child); s->scopeSymbols = scopeSymbols_.back(); popScope();
+                pushScope();
+                ++loopDepth_;
+                for (const auto& child : s->body) checkStmt(child);
+                --loopDepth_;
+                s->scopeSymbols = scopeSymbols_.back();
+                popScope();
                 break;
             }
             case Stmt::For: {
@@ -1746,7 +1820,56 @@ private:
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("for condition must be bool", s->line, s->column);
                 if (s->step) checkStmt(s->step);
+                ++loopDepth_;
                 for (const auto& child : s->body) checkStmt(child);
+                --loopDepth_;
+                s->scopeSymbols = scopeSymbols_.back();
+                popScope();
+                break;
+            }
+            case Stmt::Break:
+                if (loopDepth_ == 0) fail("break can only be used inside a loop", s->line, s->column);
+                break;
+            case Stmt::Continue:
+                if (loopDepth_ == 0) fail("continue can only be used inside a loop", s->line, s->column);
+                break;
+            case Stmt::Try: {
+                pushScope();
+                s->tryHandlerSymbol = declareWithStorage({"void", 0}, 48);
+                if (s->init) checkStmt(s->init);
+                else for (const auto& child : s->body) checkStmt(child);
+                s->scopeSymbols = scopeSymbols_.back();
+                popScope();
+
+                pushScope();
+                s->catchSymbol = declareSymbol(s->name, {"error", 0}, s->line, s->column);
+                for (const auto& child : s->elseBody) checkStmt(child);
+                s->elseScopeSymbols = scopeSymbols_.back();
+                popScope();
+                break;
+            }
+            case Stmt::Compare: {
+                Type subject = checkExpr(s->expr);
+                if (!(subject.isNumeric() || subject.base == "string" || subject.base == "bool" ||
+                      subject.base == "error" || subject.isPointer() || subject.base == "null"))
+                    fail("compare requires a scalar, string, error, or nullable value", s->line, s->column);
+                pushScope();
+                s->compareSymbol = declareWithStorage(subject);
+                bool sawNoone = false;
+                for (auto& arm : s->compareArms) {
+                    if (arm.noone) {
+                        if (sawNoone) fail("compare can contain only one 'noone' case", s->line, s->column);
+                        sawNoone = true;
+                    } else {
+                        Type caseType = checkExpr(arm.value);
+                        if (caseType != subject && !(caseType.base == "null" && subject.isNullable()))
+                            fail("compare case type " + caseType.str() + " does not match " + subject.str(), s->line, s->column);
+                    }
+                    pushScope();
+                    for (const auto& child : arm.body) checkStmt(child);
+                    arm.scopeSymbols = scopeSymbols_.back();
+                    popScope();
+                }
                 s->scopeSymbols = scopeSymbols_.back();
                 popScope();
                 break;
