@@ -3416,19 +3416,19 @@ __forx_catch_trap:
   mov r11, QWORD PTR [rip+__forx_handler_top]
   mov rdx, QWORD PTR [r11]
   mov QWORD PTR [rip+__forx_handler_top], rdx
-  mov rdx, QWORD PTR [r11+32]
+  mov rdx, QWORD PTR [r11-32]
   mov QWORD PTR [rdx], rax
-  mov rdx, QWORD PTR [r11+8]
-  mov rsp, QWORD PTR [r11+16]
+  mov rdx, QWORD PTR [r11-8]
+  mov rsp, QWORD PTR [r11-16]
   mov rbp, rdx
-  mov r9, QWORD PTR [r11+40]
+  mov r9, QWORD PTR [r11-40]
   sub rsp, 16
   mov QWORD PTR [rsp], r11
   mov rdi, r9
   call forx_defer_run
   mov r11, QWORD PTR [rsp]
   add rsp, 16
-  mov r10, QWORD PTR [r11+24]
+  mov r10, QWORD PTR [r11-24]
   jmp r10
 
 .extern strcmp
