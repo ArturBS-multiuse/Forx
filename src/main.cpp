@@ -1954,11 +1954,11 @@ public:
         out << ".intel_syntax noprefix\n";
         out << ".section .rodata\n" << data_.str();
         out << ".section .bss\n";
-        out << ".align 8\n__fg_scan_i64: .zero 8\n__fg_scan_f64: .zero 8\n__fg_inputbuf: .zero 4096\n__forx_ipcheck_buffer: .zero 4\n__forx_handler_top: .zero 8\n";
+        out << ".align 8\n__fg_scan_i64: .zero 8\n__fg_scan_f64: .zero 8\n__fg_inputbuf: .zero 4096\n__forx_ipcheck_buffer: .zero 4\n";
         out << ".text\n";
         for (const auto& p : project_.ordered) for (const auto& fn : p->functions)
             if (fn->isExtern) out << ".extern " << fn->externalSymbol << "\n";
-        out << ".extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
+        out << ".extern __forx_handler_top\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
         out << text_.str();
         out << runtimeAssembly();
         out << ".section .note.GNU-stack,\"\",@progbits\n";
@@ -2000,7 +2000,7 @@ private:
         for (size_t i = activeTryHandlerSymbols_.size(); i > keepDepth; --i) {
             const int off = offsetOf(activeTryHandlerSymbols_[i - 1]);
             text_ << "  mov r11, QWORD PTR [rbp-" << off << "]\n";
-            text_ << "  mov QWORD PTR [rip+__forx_handler_top], r11\n";
+            text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, r11\n";
         }
     }
 
@@ -2361,7 +2361,7 @@ private:
                 const int catchOff = offsetOf(s->catchSymbol);
                 const std::string catchLabel = newLabel("catch");
                 const std::string endLabel = newLabel("endtry");
-                text_ << "  mov rax, QWORD PTR [rip+__forx_handler_top]\n";
+                text_ << "  mov rax, QWORD PTR fs:__forx_handler_top@tpoff\n";
                 text_ << "  mov QWORD PTR [rbp-" << handlerOff << "], rax\n";
                 text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 8) << "], rbp\n";
                 text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 16) << "], rsp\n";
@@ -2372,7 +2372,7 @@ private:
                 emitCall("forx_defer_mark");
                 text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 40) << "], rax\n";
                 text_ << "  lea rax, [rbp-" << handlerOff << "]\n";
-                text_ << "  mov QWORD PTR [rip+__forx_handler_top], rax\n";
+                text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, rax\n";
                 activeTryHandlerSymbols_.push_back(s->tryHandlerSymbol);
                 activeScopeSymbols_.push_back(s->scopeSymbols);
                 if (s->init) genStmt(s->init);
@@ -2380,7 +2380,7 @@ private:
                 activeScopeSymbols_.pop_back();
                 activeTryHandlerSymbols_.pop_back();
                 text_ << "  mov rax, QWORD PTR [rbp-" << handlerOff << "]\n";
-                text_ << "  mov QWORD PTR [rip+__forx_handler_top], rax\n";
+                text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, rax\n";
                 emitClearSymbols(s->scopeSymbols);
                 text_ << "  jmp " << endLabel << "\n" << catchLabel << ":\n";
                 emitClearSymbols(s->scopeSymbols);
@@ -2894,7 +2894,7 @@ private:
 .type __forx_alloc_panic, @function
 __forx_alloc_panic:
   mov eax, 44
-  cmp QWORD PTR [rip+__forx_handler_top], 0
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
   jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
@@ -2908,7 +2908,7 @@ __forx_alloc_panic:
 .type __forx_bounds_panic, @function
 __forx_bounds_panic:
   mov eax, 42
-  cmp QWORD PTR [rip+__forx_handler_top], 0
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
   jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
@@ -2922,7 +2922,7 @@ __forx_bounds_panic:
 .type __forx_sleep_panic, @function
 __forx_sleep_panic:
   mov eax, 46
-  cmp QWORD PTR [rip+__forx_handler_top], 0
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
   jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
@@ -3388,7 +3388,7 @@ __forx_http_respond:
 .type __forx_null_panic, @function
 __forx_null_panic:
   mov eax, 43
-  cmp QWORD PTR [rip+__forx_handler_top], 0
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
   jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
@@ -3403,7 +3403,7 @@ __forx_null_panic:
 .type __forx_arithmetic_panic, @function
 __forx_arithmetic_panic:
   mov eax, 45
-  cmp QWORD PTR [rip+__forx_handler_top], 0
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
   jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
@@ -3417,9 +3417,9 @@ __forx_arithmetic_panic:
 
 .type __forx_catch_trap, @function
 __forx_catch_trap:
-  mov r11, QWORD PTR [rip+__forx_handler_top]
+  mov r11, QWORD PTR fs:__forx_handler_top@tpoff
   mov rdx, QWORD PTR [r11]
-  mov QWORD PTR [rip+__forx_handler_top], rdx
+  mov QWORD PTR fs:__forx_handler_top@tpoff, rdx
   mov rdx, QWORD PTR [r11-32]
   mov QWORD PTR [rdx], rax
   mov rdx, QWORD PTR [r11-8]
