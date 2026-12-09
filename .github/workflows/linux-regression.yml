@@ -48,3 +48,58 @@ jobs:
 
       - name: Test staged installation
         run: sh ./tests/install-layout.sh
+
+  benchmark-ab:
+    if: github.event_name == 'pull_request'
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential binutils libssl-dev libcurl4-openssl-dev
+
+      - name: Build baseline and candidate compilers with shared runtimes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eux
+          git worktree add --detach /tmp/forx-baseline "$BASE_SHA"
+          mkdir -p bin /tmp/forx-baseline/bin
+
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
+            /tmp/forx-baseline/src/main.cpp /tmp/forx-baseline/src/project_manager.cpp \
+            -o /tmp/forx-baseline/bin/forx-linux-x86_64
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
+            src/main.cpp src/project_manager.cpp -o bin/forx-linux-x86_64
+
+          gcc -O2 -fPIC -pthread -c src/gc_runtime.c -o /tmp/gc_runtime.o
+          gcc -O2 -fPIC -pthread -c src/fs_runtime.c -o /tmp/fs_runtime.o
+          gcc -O2 -fPIC -pthread -c src/container_runtime.c -o /tmp/container_runtime.o
+          gcc -O2 -fPIC -pthread -c src/net_runtime.c -o /tmp/net_runtime.o
+          ar rcs bin/libforx_gc_runtime.a /tmp/gc_runtime.o
+          ar rcs bin/libforx_fs_runtime.a /tmp/fs_runtime.o
+          ar rcs bin/libforx_container_runtime.a /tmp/container_runtime.o
+          ar rcs bin/libforx_net_runtime.a /tmp/net_runtime.o
+          cp bin/libforx_*_runtime.a /tmp/forx-baseline/bin/
+
+          /tmp/forx-baseline/bin/forx-linux-x86_64 --version
+          bin/forx-linux-x86_64 --version
+
+      - name: Run baseline-versus-candidate benchmarks
+        env:
+          FORX_BASELINE: /tmp/forx-baseline/bin/forx-linux-x86_64
+          FORX_CANDIDATE: ${{ github.workspace }}/bin/forx-linux-x86_64
+          BENCH_RUNS: "5"
+        run: python3 benchmarks/run.py
+
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: forx-1.2.01-benchmark-results
+          path: benchmark-results.json
+          if-no-files-found: error
