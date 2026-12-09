@@ -11,6 +11,11 @@ struct Pointer {
     y int;
 }
 
+struct Color {
+    red int;
+    green int;
+}
+
 var square Square;
 square.x = 20;
 square.y = 10;
@@ -19,9 +24,19 @@ var pointer Pointer;
 pointer.x = 6;
 pointer.y = 4;
 
+var color Color;
+color.red = 2;
+color.green = 3;
+
 with square {
     var half int = x / 2;
     std.println(half);
+
+    // Disjoint fields can be promoted by nested with blocks.
+    with color {
+        var total int = x + red;
+        std.println(total);
+    }
 
     // The alias keeps Pointer's fields explicit, so its x does not overlap Square.x.
     with pointer as p {
