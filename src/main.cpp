@@ -2845,6 +2845,9 @@ private:
 .extern strcmp
 .type __forx_alloc_panic, @function
 __forx_alloc_panic:
+  mov eax, 44
+  cmp QWORD PTR [rip+__forx_handler_top], 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_alloc_message]
@@ -2856,6 +2859,9 @@ __forx_alloc_panic:
   ud2
 .type __forx_bounds_panic, @function
 __forx_bounds_panic:
+  mov eax, 42
+  cmp QWORD PTR [rip+__forx_handler_top], 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_bounds_message]
@@ -2867,6 +2873,9 @@ __forx_bounds_panic:
   ud2
 .type __forx_sleep_panic, @function
 __forx_sleep_panic:
+  mov eax, 46
+  cmp QWORD PTR [rip+__forx_handler_top], 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_sleep_message]
@@ -3330,6 +3339,9 @@ __forx_http_respond:
 .size __forx_http_respond, .-__forx_http_respond
 .type __forx_null_panic, @function
 __forx_null_panic:
+  mov eax, 43
+  cmp QWORD PTR [rip+__forx_handler_top], 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_null_message]
@@ -3342,6 +3354,9 @@ __forx_null_panic:
 
 .type __forx_arithmetic_panic, @function
 __forx_arithmetic_panic:
+  mov eax, 45
+  cmp QWORD PTR [rip+__forx_handler_top], 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_arithmetic_message]
@@ -3351,6 +3366,26 @@ __forx_arithmetic_panic:
   mov edi, 70
   syscall
   ud2
+
+.type __forx_catch_trap, @function
+__forx_catch_trap:
+  mov r11, QWORD PTR [rip+__forx_handler_top]
+  mov rdx, QWORD PTR [r11]
+  mov QWORD PTR [rip+__forx_handler_top], rdx
+  mov rdx, QWORD PTR [r11+32]
+  mov QWORD PTR [rdx], rax
+  mov rdx, QWORD PTR [r11+8]
+  mov rsp, QWORD PTR [r11+16]
+  mov rbp, rdx
+  mov r9, QWORD PTR [r11+40]
+  sub rsp, 16
+  mov QWORD PTR [rsp], r11
+  mov rdi, r9
+  call forx_defer_run
+  mov r11, QWORD PTR [rsp]
+  add rsp, 16
+  mov r10, QWORD PTR [r11+24]
+  jmp r10
 
 .extern strcmp
 .type __fg_concat, @function
