@@ -144,7 +144,9 @@ trash target;
 
 - Types: `int`, `float64`, `bool`, `string`, `error`, arrays (`int[]`), structs, pointers (`*int`).
 - Declarations: `var name type = value;`. Empty declarations reserve storage.
-- Control flow: `if` / `else if` / `else`, `while`, `for i = 0; i < n; i++`, and `with` blocks for struct field access.
+- Control flow: `if` / `else if` / `else`, `while`, `for`, `break`, `continue`, and `compare` cases.
+- Struct access: `with` blocks can promote fields or expose them through an `as` alias.
+- Runtime errors: `try` / `catch` handles runtime traps, including arithmetic and null errors.
 - Cleanup: `defer` for end-of-function calls, `trash` to release a value now.
 
 ## Memory
@@ -182,7 +184,7 @@ The `examples/` folder covers each feature with commented programs:
 | Program | Shows |
 |---------|-------|
 | `hello.fx`, `basics.fx`, `strings.fx`, `floats.fx` | Output, types, strings, floats |
-| `control.fx`, `functions.fx` | Loops, conditionals, functions, recursion |
+| `control.fx`, `control-extensions.fx`, `functions.fx` | Loops, break/continue, compare, try/catch, functions, recursion |
 | `arrays.fx`, `structs.fx`, `pointers.fx`, `with.fx` | Collections, records, pointers, and struct field promotion |
 | `defer-trash.fx`, `garbage-collection.fx`, `reserved-bytes.fx` | Cleanup and memory |
 | `libraries/math.fx`, `libraries/os.fx`, `libraries/curl.fx` | Library modules (need `frx install`) |
@@ -205,6 +207,7 @@ Runs the builtin examples, the library examples (through `frx install`), and neg
 - [Memory model](docs/memory-model.md) · [Garbage collector](docs/garbage-collector.md) · [defer and trash](docs/defer-and-trash.md)
 - [Networking: net and net/http](docs/net.md)
 - [Arrays and structs](docs/arrays-and-structs.md)
+- [Control flow, compare, and try/catch](docs/control-flow.md)
 - [Error table](docs/error-table.md)
 - [Known limitations](docs/known-limitations.md)
 - [Benchmark](docs/benchmark.md)

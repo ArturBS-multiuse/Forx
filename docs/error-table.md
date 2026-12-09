@@ -48,7 +48,7 @@ Read the code first. The message is the fastest way to find the exact cause.
 
 ## Runtime trap codes
 
-Runtime checks stop the program and print `0:0 CODE`, because generated code does not keep source locations.
+Unhandled runtime checks stop the program and print `0:0 CODE`, because generated code does not keep source locations. Inside a `try` block, the same runtime traps are delivered to `catch error as name` instead of terminating the program.
 
 | Code | Meaning | Typical fix |
 |---|---|---|

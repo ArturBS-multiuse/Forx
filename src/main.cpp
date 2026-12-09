@@ -258,8 +258,16 @@ struct Expr {
     int line = 1, column = 1;
 };
 
+struct CompareArm {
+    ExprPtr value;
+    bool noone = false;
+    std::vector<StmtPtr> body;
+    std::vector<int> scopeSymbols;
+};
+
 struct Stmt {
-    enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For, Defer, Trash, With } kind;
+    enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For,
+                Break, Continue, Defer, Trash, With, Try, Compare } kind;
     std::string name;
     std::string op;
     Type declaredType;
@@ -268,10 +276,14 @@ struct Stmt {
     bool boxAnyReturn = false;
     int symbol = -1;
     int withSymbol = -1;
+    int tryHandlerSymbol = -1;
+    int catchSymbol = -1;
+    int compareSymbol = -1;
     ExprPtr expr, expr2;
     StmtPtr init, step;
     std::vector<StmtPtr> body, elseBody;
-    std::vector<int> scopeSymbols, elseScopeSymbols;
+    std::vector<CompareArm> compareArms;
+    std::vector<int> scopeSymbols, elseScopeSymbols, bodyScopeSymbols;
     int line = 1, column = 1;
 };
 
@@ -476,6 +488,46 @@ private:
         return s;
     }
 
+    StmtPtr parseTry(const Token& start) {
+        auto s = makeStmt(Stmt::Try, start);
+        if (match("with")) {
+            s->init = parseWith(previous());
+        } else {
+            auto block = parseBlock();
+            s->body = block->body;
+        }
+        consume("catch", "expected 'catch error as name' after try block");
+        consume("error", "expected 'error' after catch");
+        consume("as", "expected 'as' after catch error");
+        if (!checkKind(Token::Identifier)) error("expected a catch variable name");
+        s->name = advance().text;
+        auto catchBlock = parseBlock();
+        s->elseBody = catchBlock->body;
+        return s;
+    }
+
+    StmtPtr parseCompare(const Token& start) {
+        auto s = makeStmt(Stmt::Compare, start);
+        s->expr = parseExpression();
+        consume("{", "expected '{' after compare expression");
+        while (!check("}") && !checkEnd()) {
+            CompareArm arm;
+            if (match("noone")) {
+                arm.noone = true;
+            } else {
+                arm.value = parseExpression();
+            }
+            consume("->", "expected '->' after compare case");
+            auto block = parseBlock();
+            arm.body = block->body;
+            match(";");
+            s->compareArms.push_back(std::move(arm));
+        }
+        consume("}", "expected '}' after compare cases");
+        if (s->compareArms.empty()) error("compare requires at least one case");
+        return s;
+    }
+
     StmtPtr parseStatement() {
         if (match("{")) {
             --current_;
@@ -496,6 +548,20 @@ private:
             consume(";", "expected ';' after trash statement");
             return s;
         }
+        if (match("break")) {
+            Token t = previous();
+            auto s = makeStmt(Stmt::Break, t);
+            consume(";", "expected ';' after break");
+            return s;
+        }
+        if (match("continue")) {
+            Token t = previous();
+            auto s = makeStmt(Stmt::Continue, t);
+            consume(";", "expected ';' after continue");
+            return s;
+        }
+        if (match("try")) return parseTry(previous());
+        if (match("compare")) return parseCompare(previous());
         if (match("return")) {
             Token t = previous();
             auto s = makeStmt(Stmt::Return, t);
@@ -1039,6 +1105,7 @@ public:
         pushScope();
         mainSymbols_.clear();
         inFunction_ = false;
+        loopDepth_ = 0;
         for (const auto& stmt : project_.root->statements) checkStmt(stmt);
     }
 
@@ -1088,6 +1155,7 @@ private:
     std::string currentModule_;
     Function* currentFunction_ = nullptr;
     bool inFunction_ = false;
+    int loopDepth_ = 0;
 
     std::string functionKey(const Function& fn) const {
         return fn.module.empty() ? fn.name : fn.module + "." + fn.name;
@@ -1124,12 +1192,13 @@ private:
         scope[alias] = shared;
         return shared.id;
     }
-    int declareWithStorage(const Type& type) {
+    int declareWithStorage(const Type& type, size_t bytes = 8) {
         const int id = nextSymbol_++;
         if (inFunction_) currentFunction_->symbols.push_back(id);
         else mainSymbols_.push_back(id);
         scopeSymbols_.back().push_back(id);
         symbolTypes_[id] = type;
+        symbolStorageBytes_[id] = bytes;
         return id;
     }
     bool importedStd(const std::string& name) const {
@@ -1168,6 +1237,7 @@ private:
     void checkFunction(const std::shared_ptr<Function>& fn) {
         currentFunction_ = fn.get();
         inFunction_ = true;
+        loopDepth_ = 0;
         fn->symbols.clear();
         scopes_.clear();
         scopeSymbols_.clear();
@@ -1305,8 +1375,7 @@ private:
                 } else {
                     if (!isNumericCompatible(left, right)) fail("operator '" + op + "' requires matching numeric operands", e->line, e->column);
                     if (op == "%" && left.base != "int") fail("'%' is only available for int values", e->line, e->column);
-                    if ((op == "/" || op == "%") && right.base == "int" && e->right->kind == Expr::IntLiteral && e->right->intValue == 0)
-                        fail("division by zero is not allowed", e->line, e->column);
+                    // Division by zero is a runtime error (E045), so it can be caught by try/catch.
                     e->type = left;
                 }
                 return e->type;
@@ -1737,7 +1806,12 @@ private:
             case Stmt::While: {
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("while condition must be bool", s->line, s->column);
-                pushScope(); for (const auto& child : s->body) checkStmt(child); s->scopeSymbols = scopeSymbols_.back(); popScope();
+                pushScope();
+                ++loopDepth_;
+                for (const auto& child : s->body) checkStmt(child);
+                --loopDepth_;
+                s->scopeSymbols = scopeSymbols_.back();
+                popScope();
                 break;
             }
             case Stmt::For: {
@@ -1746,7 +1820,63 @@ private:
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("for condition must be bool", s->line, s->column);
                 if (s->step) checkStmt(s->step);
+                pushScope();
+                ++loopDepth_;
                 for (const auto& child : s->body) checkStmt(child);
+                --loopDepth_;
+                s->bodyScopeSymbols = scopeSymbols_.back();
+                popScope();
+                s->scopeSymbols = scopeSymbols_.back();
+                popScope();
+                break;
+            }
+            case Stmt::Break:
+                if (loopDepth_ == 0) fail("break can only be used inside a loop", s->line, s->column);
+                break;
+            case Stmt::Continue:
+                if (loopDepth_ == 0) fail("continue can only be used inside a loop", s->line, s->column);
+                break;
+            case Stmt::Try: {
+                const size_t symbolStart = inFunction_ ? currentFunction_->symbols.size() : mainSymbols_.size();
+                pushScope();
+                s->tryHandlerSymbol = declareWithStorage({"void", 0}, 48);
+                if (s->init) checkStmt(s->init);
+                else for (const auto& child : s->body) checkStmt(child);
+                s->scopeSymbols = scopeSymbols_.back();
+                const auto& allocatedSymbols = inFunction_ ? currentFunction_->symbols : mainSymbols_;
+                for (size_t i = symbolStart; i < allocatedSymbols.size(); ++i)
+                    s->scopeSymbols.push_back(allocatedSymbols[i]);
+                popScope();
+
+                pushScope();
+                s->catchSymbol = declareSymbol(s->name, {"error", 0}, s->line, s->column);
+                for (const auto& child : s->elseBody) checkStmt(child);
+                s->elseScopeSymbols = scopeSymbols_.back();
+                popScope();
+                break;
+            }
+            case Stmt::Compare: {
+                Type subject = checkExpr(s->expr);
+                if (!(subject.isNumeric() || subject.base == "string" || subject.base == "bool" ||
+                      subject.base == "error" || subject.isPointer() || subject.base == "null"))
+                    fail("compare requires a scalar, string, error, or nullable value", s->line, s->column);
+                pushScope();
+                s->compareSymbol = declareWithStorage(subject);
+                bool sawNoone = false;
+                for (auto& arm : s->compareArms) {
+                    if (arm.noone) {
+                        if (sawNoone) fail("compare can contain only one 'noone' case", s->line, s->column);
+                        sawNoone = true;
+                    } else {
+                        Type caseType = checkExpr(arm.value);
+                        if (caseType != subject && !(caseType.base == "null" && subject.isNullable()))
+                            fail("compare case type " + caseType.str() + " does not match " + subject.str(), s->line, s->column);
+                    }
+                    pushScope();
+                    for (const auto& child : arm.body) checkStmt(child);
+                    arm.scopeSymbols = scopeSymbols_.back();
+                    popScope();
+                }
                 s->scopeSymbols = scopeSymbols_.back();
                 popScope();
                 break;
@@ -1828,7 +1958,7 @@ public:
         out << ".text\n";
         for (const auto& p : project_.ordered) for (const auto& fn : p->functions)
             if (fn->isExtern) out << ".extern " << fn->externalSymbol << "\n";
-        out << ".extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
+        out << ".extern __forx_handler_top\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
         out << text_.str();
         out << runtimeAssembly();
         out << ".section .note.GNU-stack,\"\",@progbits\n";
@@ -1850,6 +1980,29 @@ private:
     std::string returnLabel_;
     int currentDeferMarkOffset_ = 0;
     std::vector<int> currentSymbols_;
+    struct LoopTarget {
+        std::string breakLabel;
+        std::string continueLabel;
+        size_t breakScopeDepth = 0;
+        size_t continueScopeDepth = 0;
+        size_t tryDepth = 0;
+    };
+    std::vector<LoopTarget> loopTargets_;
+    std::vector<int> activeTryHandlerSymbols_;
+    std::vector<std::vector<int>> activeScopeSymbols_;
+
+    void emitClearScopesTo(size_t depth) {
+        for (size_t i = activeScopeSymbols_.size(); i > depth; --i)
+            emitClearSymbols(activeScopeSymbols_[i - 1]);
+    }
+
+    void emitRestoreTryHandlers(size_t keepDepth = 0) {
+        for (size_t i = activeTryHandlerSymbols_.size(); i > keepDepth; --i) {
+            const int off = offsetOf(activeTryHandlerSymbols_[i - 1]);
+            text_ << "  mov r11, QWORD PTR [rbp-" << off << "]\n";
+            text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, r11\n";
+        }
+    }
 
     std::string stringLabel(const std::string& value) {
         auto found = stringLabels_.find(value);
@@ -1945,6 +2098,9 @@ private:
         currentSymbols_ = fn.symbols;
         currentDeferMarkOffset_ = hiddenSlotOffset();
         stackDepth_ = 0;
+        loopTargets_.clear();
+        activeTryHandlerSymbols_.clear();
+        activeScopeSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
         const std::string label = functionLabel(fn.module.empty() ? fn.name : fn.module + "." + fn.name);
         returnLabel_ = newLabel("return");
@@ -1972,6 +2128,9 @@ private:
         currentSymbols_ = sema_.mainSymbols();
         currentDeferMarkOffset_ = hiddenSlotOffset();
         stackDepth_ = 0;
+        loopTargets_.clear();
+        activeTryHandlerSymbols_.clear();
+        activeScopeSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
         text_ << ".globl main\n.type main, @function\nmain:\n";
         text_ << "  push rbp\n  mov rbp, rsp\n";
@@ -1992,8 +2151,10 @@ private:
     void genStmt(const StmtPtr& s) {
         switch (s->kind) {
             case Stmt::Block:
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 break;
             case Stmt::VarDecl: {
                 int off = offsetOf(s->symbol);
@@ -2108,6 +2269,15 @@ private:
                 }
                 break;
             }
+            case Stmt::Break:
+            case Stmt::Continue: {
+                if (loopTargets_.empty()) throw std::runtime_error("internal compiler error: loop transfer without target");
+                const LoopTarget& target = loopTargets_.back();
+                emitClearScopesTo(s->kind == Stmt::Break ? target.breakScopeDepth : target.continueScopeDepth);
+                emitRestoreTryHandlers(target.tryDepth);
+                text_ << "  jmp " << (s->kind == Stmt::Break ? target.breakLabel : target.continueLabel) << "\n";
+                break;
+            }
             case Stmt::Return:
                 if (s->expr) {
                     if (s->boxAnyReturn) genAnyBox(s->expr);
@@ -2117,6 +2287,7 @@ private:
                 emitRunDefers();
                 emitClearCurrentSymbols();
                 emitPop("rax");
+                emitRestoreTryHandlers();
                 text_ << "  jmp " << returnLabel_ << "\n";
                 break;
             case Stmt::If: {
@@ -2124,11 +2295,15 @@ private:
                 std::string endLabel = newLabel("endif");
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << elseLabel << "\n";
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 text_ << "  jmp " << endLabel << "\n" << elseLabel << ":\n";
+                activeScopeSymbols_.push_back(s->elseScopeSymbols);
                 for (const auto& child : s->elseBody) genStmt(child);
                 emitClearSymbols(s->elseScopeSymbols);
+                activeScopeSymbols_.pop_back();
                 text_ << endLabel << ":\n";
                 break;
             }
@@ -2138,29 +2313,130 @@ private:
                 text_ << start << ":\n";
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << end << "\n";
+                const size_t loopScopeDepth = activeScopeSymbols_.size();
+                loopTargets_.push_back({end, start, loopScopeDepth, loopScopeDepth, activeTryHandlerSymbols_.size()});
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
+                loopTargets_.pop_back();
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 break;
             }
             case Stmt::For: {
                 std::string start = newLabel("for");
+                std::string stepLabel = newLabel("for_step");
                 std::string end = newLabel("endfor");
+                const size_t breakScopeDepth = activeScopeSymbols_.size();
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 if (s->init) genStmt(s->init);
                 text_ << start << ":\n";
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << end << "\n";
+                const size_t continueScopeDepth = activeScopeSymbols_.size();
+                loopTargets_.push_back({end, stepLabel, breakScopeDepth, continueScopeDepth, activeTryHandlerSymbols_.size()});
+                activeScopeSymbols_.push_back(s->bodyScopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
+                emitClearSymbols(s->bodyScopeSymbols);
+                activeScopeSymbols_.pop_back();
+                loopTargets_.pop_back();
+                text_ << stepLabel << ":\n";
                 if (s->step) genStmt(s->step);
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 break;
             }
             case Stmt::With: {
                 genExpr(s->expr);
                 text_ << "  mov QWORD PTR [rbp-" << offsetOf(s->withSymbol) << "], rax\n";
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
+                break;
+            }
+            case Stmt::Try: {
+                const int handlerOff = offsetOf(s->tryHandlerSymbol);
+                const int catchOff = offsetOf(s->catchSymbol);
+                const std::string catchLabel = newLabel("catch");
+                const std::string endLabel = newLabel("endtry");
+                text_ << "  mov rax, QWORD PTR fs:__forx_handler_top@tpoff\n";
+                text_ << "  mov QWORD PTR [rbp-" << handlerOff << "], rax\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 8) << "], rbp\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 16) << "], rsp\n";
+                text_ << "  lea rax, [rip+" << catchLabel << "]\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 24) << "], rax\n";
+                text_ << "  lea rax, [rbp-" << catchOff << "]\n";
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 32) << "], rax\n";
+                emitCall("forx_defer_mark");
+                text_ << "  mov QWORD PTR [rbp-" << (handlerOff + 40) << "], rax\n";
+                text_ << "  lea rax, [rbp-" << handlerOff << "]\n";
+                text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, rax\n";
+                activeTryHandlerSymbols_.push_back(s->tryHandlerSymbol);
+                activeScopeSymbols_.push_back(s->scopeSymbols);
+                if (s->init) genStmt(s->init);
+                else for (const auto& child : s->body) genStmt(child);
+                activeScopeSymbols_.pop_back();
+                activeTryHandlerSymbols_.pop_back();
+                text_ << "  mov rax, QWORD PTR [rbp-" << handlerOff << "]\n";
+                text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, rax\n";
+                emitClearSymbols(s->scopeSymbols);
+                text_ << "  jmp " << endLabel << "\n" << catchLabel << ":\n";
+                emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.push_back(s->elseScopeSymbols);
+                for (const auto& child : s->elseBody) genStmt(child);
+                emitClearSymbols(s->elseScopeSymbols);
+                activeScopeSymbols_.pop_back();
+                text_ << endLabel << ":\n";
+                break;
+            }
+            case Stmt::Compare: {
+                const int subjectOff = offsetOf(s->compareSymbol);
+                const std::string endLabel = newLabel("endcompare");
+                std::vector<std::string> armLabels;
+                int defaultArm = -1;
+                for (size_t i = 0; i < s->compareArms.size(); ++i) {
+                    armLabels.push_back(newLabel("compare_case"));
+                    if (s->compareArms[i].noone) defaultArm = static_cast<int>(i);
+                }
+                activeScopeSymbols_.push_back(s->scopeSymbols);
+                genExpr(s->expr);
+                text_ << "  mov QWORD PTR [rbp-" << subjectOff << "], rax\n";
+                for (size_t i = 0; i < s->compareArms.size(); ++i) {
+                    const auto& arm = s->compareArms[i];
+                    if (arm.noone) continue;
+                    auto lhs = std::make_shared<Expr>();
+                    lhs->kind = Expr::Name;
+                    lhs->text = "<compare>";
+                    lhs->symbol = s->compareSymbol;
+                    lhs->type = sema_.symbolType(s->compareSymbol);
+                    lhs->line = s->line;
+                    lhs->column = s->column;
+                    auto equality = std::make_shared<Expr>();
+                    equality->kind = Expr::Binary;
+                    equality->text = "==";
+                    equality->left = lhs;
+                    equality->right = arm.value;
+                    equality->type = {"bool", 0};
+                    equality->line = arm.value->line;
+                    equality->column = arm.value->column;
+                    genBinary(equality);
+                    text_ << "  test rax, rax\n  jnz " << armLabels[i] << "\n";
+                }
+                if (defaultArm >= 0) text_ << "  jmp " << armLabels[static_cast<size_t>(defaultArm)] << "\n";
+                else text_ << "  jmp " << endLabel << "\n";
+                for (size_t i = 0; i < s->compareArms.size(); ++i) {
+                    text_ << armLabels[i] << ":\n";
+                    activeScopeSymbols_.push_back(s->compareArms[i].scopeSymbols);
+                    for (const auto& child : s->compareArms[i].body) genStmt(child);
+                    emitClearSymbols(s->compareArms[i].scopeSymbols);
+                    activeScopeSymbols_.pop_back();
+                    text_ << "  jmp " << endLabel << "\n";
+                }
+                emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
+                text_ << endLabel << ":\n";
                 break;
             }
         }
@@ -2617,6 +2893,9 @@ private:
 .extern strcmp
 .type __forx_alloc_panic, @function
 __forx_alloc_panic:
+  mov eax, 44
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_alloc_message]
@@ -2628,6 +2907,9 @@ __forx_alloc_panic:
   ud2
 .type __forx_bounds_panic, @function
 __forx_bounds_panic:
+  mov eax, 42
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_bounds_message]
@@ -2639,6 +2921,9 @@ __forx_bounds_panic:
   ud2
 .type __forx_sleep_panic, @function
 __forx_sleep_panic:
+  mov eax, 46
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_sleep_message]
@@ -3102,6 +3387,9 @@ __forx_http_respond:
 .size __forx_http_respond, .-__forx_http_respond
 .type __forx_null_panic, @function
 __forx_null_panic:
+  mov eax, 43
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_null_message]
@@ -3114,6 +3402,9 @@ __forx_null_panic:
 
 .type __forx_arithmetic_panic, @function
 __forx_arithmetic_panic:
+  mov eax, 45
+  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0
+  jne __forx_catch_trap
   mov eax, 1
   mov edi, 2
   lea rsi, [rip+.Lforx_arithmetic_message]
@@ -3123,6 +3414,26 @@ __forx_arithmetic_panic:
   mov edi, 70
   syscall
   ud2
+
+.type __forx_catch_trap, @function
+__forx_catch_trap:
+  mov r11, QWORD PTR fs:__forx_handler_top@tpoff
+  mov rdx, QWORD PTR [r11]
+  mov QWORD PTR fs:__forx_handler_top@tpoff, rdx
+  mov rdx, QWORD PTR [r11-32]
+  mov QWORD PTR [rdx], rax
+  mov rdx, QWORD PTR [r11-8]
+  mov rsp, QWORD PTR [r11-16]
+  mov rbp, rdx
+  mov r9, QWORD PTR [r11-40]
+  sub rsp, 16
+  mov QWORD PTR [rsp], r11
+  mov rdi, r9
+  call forx_defer_run
+  mov r11, QWORD PTR [rsp]
+  add rsp, 16
+  mov r10, QWORD PTR [r11-24]
+  jmp r10
 
 .extern strcmp
 .type __fg_concat, @function
@@ -3310,7 +3621,8 @@ private:
                 optimizeList(block->body); out.push_back(std::move(block));
             } else {
                 out.push_back(std::move(s));
-                if (out.back()->kind == Stmt::Return) terminated = true;
+                if (out.back()->kind == Stmt::Return || out.back()->kind == Stmt::Break ||
+                    out.back()->kind == Stmt::Continue) terminated = true;
             }
         }
         list = std::move(out);
@@ -3320,6 +3632,10 @@ private:
         if (s->init) optimizeStmt(s->init);
         if (s->step) optimizeStmt(s->step);
         optimizeList(s->body); optimizeList(s->elseBody);
+        for (auto& arm : s->compareArms) {
+            fold(arm.value);
+            optimizeList(arm.body);
+        }
     }
 };
 
