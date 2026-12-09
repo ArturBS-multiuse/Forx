@@ -144,7 +144,7 @@ trash target;
 
 - Types: `int`, `float64`, `bool`, `string`, `error`, arrays (`int[]`), structs, pointers (`*int`).
 - Declarations: `var name type = value;`. Empty declarations reserve storage.
-- Control flow: `if` / `else if` / `else`, `while`, `for i = 0; i < n; i++`.
+- Control flow: `if` / `else if` / `else`, `while`, `for i = 0; i < n; i++`, and `with` blocks for struct field access.
 - Cleanup: `defer` for end-of-function calls, `trash` to release a value now.
 
 ## Memory
@@ -183,7 +183,7 @@ The `examples/` folder covers each feature with commented programs:
 |---------|-------|
 | `hello.fx`, `basics.fx`, `strings.fx`, `floats.fx` | Output, types, strings, floats |
 | `control.fx`, `functions.fx` | Loops, conditionals, functions, recursion |
-| `arrays.fx`, `structs.fx`, `pointers.fx` | Collections, records, pointer parameters |
+| `arrays.fx`, `structs.fx`, `pointers.fx`, `with.fx` | Collections, records, pointers, and struct field promotion |
 | `defer-trash.fx`, `garbage-collection.fx`, `reserved-bytes.fx` | Cleanup and memory |
 | `libraries/math.fx`, `libraries/os.fx`, `libraries/curl.fx` | Library modules (need `frx install`) |
 
