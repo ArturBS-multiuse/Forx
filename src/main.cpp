@@ -44,9 +44,10 @@ static std::string diagnosticCodeFor(const std::string& message) {
     if (has("module '") || has("import") || has("cannot open source") || has("cyclic module") ||
         has("container module is not imported") || has("File methods require import")) return "E020";
     if (has("duplicate") || has("already declared") || has("unknown variable") || has("unknown function") ||
-        has("unknown filesystem function") || has("unknown math function")) return "E030";
+        has("unknown filesystem function") || has("unknown math function") ||
+        has("with contexts overlap")) return "E030";
     if (has("unknown type") || has("reserved") || has("invalid variable type") || has("field access") ||
-        has("vartype") || has("has no field") || has("struct field")) return "E031";
+        has("vartype") || has("has no field") || has("struct field") || has("with requires")) return "E031";
     if (has("return")) return "E033";
     if (has("array") || has("index")) return "E040";
     if (has("pointer") || has("dereference") || has("null")) return "E041";
