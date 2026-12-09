@@ -1,4 +1,4 @@
-# Forx 1.2.00
+# Forx 1.2.01
 
 Forx is a small, statically compiled language for Linux x86-64. It has a builtin core for printing, arrays, files, and networking, automatic memory management, and a library system that adds `math`, `os`, and `curl` on demand.
 
@@ -17,7 +17,7 @@ The original release took approximately **336 hours** of development effort to c
 Forx is a **statically compiled** language that produces native x86-64 Linux executables. The pipeline is:
 
 1. The `forx` compiler parses `.fx` (or legacy `.fg` / `.frx`) source files.
-2. It type-checks the program and generates straightforward stack-based x86-64 assembly (no advanced register allocator or optimizer yet).
+2. It type-checks the program, folds constant expressions, simplifies control flow, and emits stack-based x86-64 assembly with peephole optimizations. It does not yet include global register allocation.
 3. The assembler (`as`) and linker produce a native binary that links against the Forx runtime libraries (GC, arrays, file system, networking, containers).
 4. Memory is managed by a **conservative mark-and-sweep garbage collector**. You do not call `malloc`/`free`. Arrays, strings, structs, and other managed objects are reclaimed automatically when they become unreachable. The `trash` statement drops a reference immediately; `defer` schedules cleanup at the end of a function.
 5. Builtin modules (`std`, `array`, `fs`, `container`, `net`, `net/http`, …) are always available. Optional libraries (`math`, `os`, and `curl`) are installed on demand via the `frx` tool from the ForxLibs repository. Libraries are implemented as a thin Forx interface (`main.fx` with `extern` declarations) plus a C implementation that is compiled and linked when you build the project.
@@ -26,7 +26,7 @@ The project manager `frx` handles initialization, dependency installation, libra
 
 ## Current advantages
 
-- **Native performance**: Compiles to real machine code. On the micro-benchmarks below it is many times faster than Python and competitive with JavaScript/Node.js, though still slower than optimized C, Go, and Rust.
+- **Native output**: Compiles to real x86-64 machine code, with constant folding, specialized scalar comparisons, and local code-generation optimizations.
 - **Simple memory model**: Automatic garbage collection + optional early release with `trash`. No manual `free` for ordinary data.
 - **Small, focused language**: Easy to learn. Clear separation between builtin core and installable libraries.
 - **Practical standard library pieces**: File I/O, dynamic arrays, basic networking (sockets + minimal HTTP server), and optional math/os/curl modules.
@@ -36,7 +36,7 @@ The project manager `frx` handles initialization, dependency installation, libra
 ## Current disadvantages / limitations
 
 - **Linux x86-64 only** (prebuilt release).
-- **Simple code generator**: No aggressive optimizations or register allocation, so pure numeric code is several times slower than gcc -O2 / Go / Rust (geometric mean ~4.88× C on the latest benchmarks).
+- **Simple code generator**: No global register allocator or whole-program optimizer. Performance depends on workload and should be measured with the in-repository A/B benchmark suite.
 - **Conservative GC**: Can keep objects alive longer than necessary; does not move objects; pointer safety is not statically verified.
 - **Limited platform and toolchain support**: Needs a C compiler, assembler, and (for some features) OpenSSL / libcurl development packages.
 - **Library modules require `frx`**: Direct `forx run` on a file that imports a library does not build the library’s C code.
@@ -45,22 +45,19 @@ The project manager `frx` handles initialization, dependency installation, libra
 
 See [docs/known-limitations.md](docs/known-limitations.md) for the full list.
 
-## Benchmark results
+## Benchmarks
 
-Latest measured results (median of runs, same three workloads: recursive `fib(32)`, tight integer loop of 30 000 000 iterations, and Sieve of Eratosthenes up to 5 000 000). Geometric mean relative to C:
+The repository includes reproducible workloads for recursive Fibonacci, an integer loop, the Sieve of Eratosthenes, and multi-arm `compare` dispatch. The A/B runner compiles each workload with a baseline compiler and a candidate compiler, verifies the output, measures runtime medians, and writes `benchmark-results.json`.
 
-| Language     | fib      | loop      | sieve     | vs C (geometric mean) |
-|--------------|----------|-----------|-----------|-----------------------|
-| Python       | 696.0 ms | 8474.4 ms | 2790.6 ms | 59.10x                |
-| C            | 12.5 ms  | 92.1 ms   | 69.0 ms   | 1.00x                 |
-| **Forx**     | 110.2 ms | 293.5 ms  | 287.0 ms  | **4.88x**             |
-| Go           | 27.2 ms  | 96.6 ms   | 63.8 ms   | 1.28x                 |
-| Rust         | 15.4 ms  | 70.0 ms   | 59.8 ms   | 0.93x                 |
-| JavaScript   | 116.4 ms | 669.0 ms  | 148.0 ms  | 5.25x                 |
+Run it from the repository root:
 
-Forx is native code, so it is far faster than Python and slightly faster than JavaScript on the geometric mean. It is still roughly 5× slower than C and noticeably slower than Go and Rust on these micro-benchmarks. The compiler currently emits straightforward stack-based x86-64 code without a register-allocating optimizer, and each managed array access is bounds-checked.
+```bash
+FORX_BASELINE=/path/to/baseline/forx \
+FORX_CANDIDATE=/path/to/candidate/forx \
+python3 benchmarks/run.py
+```
 
-Full details and reproduction instructions are in the separate `Forx-benchmark-1.0.01` package and in [docs/benchmark.md](docs/benchmark.md).
+The pull-request workflow runs the same comparison against the pull request's base revision and uploads the JSON report as a workflow artifact. The timing table is intentionally generated by CI for the current host instead of carrying forward measurements from an unrelated machine or compiler version.
 
 ## Possible future commercial uses
 
@@ -214,7 +211,7 @@ Runs the builtin examples, the library examples (through `frx install`), and neg
 
 ## Migrating from 1.0.2
 
-| 1.0.2 | 1.2.00 |
+| 1.0.2 | 1.2.01 |
 |-------|--------|
 | `import "console";` / `console.println(x)` | `import "std";` / `std.println(x)` |
 | `import "memory";` / `memory.alloc(...)` | Remove. Memory is automatic; use `trash` to release early. |
