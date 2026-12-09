@@ -10,7 +10,7 @@ This first release (version 1.0.01) was created collaboratively by free language
 - **ChatGPT** — Programmer and tester
 - **Claude** — Programmer
 
-The current version took approximately **336 hours** of development effort to complete.
+The current version took approximately **336 hours** of development effort to complete the first version.
 
 ## How Forx works
 
