@@ -2184,7 +2184,7 @@ private:
                         else genExpr(s->expr2);
                     } else {
                         const auto rhsConstant = constantInteger(s->expr2);
-                        const bool directAddSub = s->expr->type.base == "int" &&
+                        const bool directAddSub = s->expr->type.isNumeric() && s->expr->type.base == "int" &&
                             (s->op == "+=" || s->op == "-=") && rhsConstant &&
                             fitsSignedImmediate32(*rhsConstant);
                         if (directAddSub) {
