@@ -1,0 +1,13 @@
+1
+2
+3
+5
+6
+for continue: 4
+matched good
+matched noone
+defer ran
+caught E045
+defer ran
+caught with E045
+18
