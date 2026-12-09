@@ -1,20 +1,29 @@
-# Benchmark
+# Benchmarks
 
-The benchmark is distributed as the separate `Forx-benchmark-0.1.00` package. It compares Forx with Python, Java, C, Go, Rust, and JavaScript (Node.js) on recursive Fibonacci, an integer loop, and an Eratosthenes sieve. The runner verifies each output before recording a time.
+The repository contains four deterministic workloads:
 
-## Latest recorded run
+| Workload | Operation | Expected output |
+| --- | --- | ---: |
+| `fib.fx` | Recursive Fibonacci, `fib(32)` | `2178309` |
+| `loop.fx` | 30 million integer-loop iterations | `30000000` |
+| `sieve.fx` | Sieve of Eratosthenes through 5,000,000 | `348513` |
+| `compare.fx` | Eight ordered integer cases over 8 million iterations | `36000000` |
 
-Linux x86-64, kernel 6.18.64, glibc 2.41, AMD EPYC 9V74 (3 vCPUs), Forx 0.1.00. Three timed repetitions per workload; median wall-clock process time is reported. Build time is excluded. Java and other runtimes include process startup.
+## Reproduce locally
 
-| Language | fib | loop | sieve | vs C (geometric mean) |
-| --- | --- | --- | --- | --- |
-| Python | 696.0 ms | 8474.4 ms | 2790.6 ms | 59.10x |
-| C | 12.5 ms | 92.1 ms | 69.0 ms | 1.00x |
-| Forx | 110.2 ms | 293.5 ms | 287.0 ms | 4.88x |
-| Go | 27.2 ms | 96.6 ms | 63.8 ms | 1.28x |
-| Rust | 15.4 ms | 70.0 ms | 59.8 ms | 0.93x |
-| JavaScript | 116.4 ms | 669.0 ms | 148.0 ms | 5.25x |
+Build or obtain two compiler executables from the same machine/toolchain: a baseline revision and the candidate revision. Each compiler must have the Forx runtime archives in its adjacent `bin` directory.
 
-was not installed. Forx is 5x slower than C by geometric mean on this workload set; it is not the fastest implementation in this comparison. These microbenchmarks are not representative of all programs. See the benchmark package's `results.json` for raw medians and host metadata.
+```bash
+FORX_BASELINE=/path/to/baseline/bin/forx-linux-x86_64 \
+FORX_CANDIDATE=/path/to/candidate/bin/forx-linux-x86_64 \
+BENCH_RUNS=5 \
+python3 benchmarks/run.py
+```
 
-Remembering that tests was executed in a positivo vision c14 computer, with 2 cores and 1 thread/core and 8gib of RAM.
+The runner compiles every workload with both compilers before timing. It performs a warm-up, verifies output on every execution, alternates which compiler runs first, and reports the median runtime over the requested repetitions. Compilation time is excluded. A machine-readable `benchmark-results.json` report includes individual samples and host metadata.
+
+## Pull-request CI
+
+For a pull request, the benchmark job checks out both the candidate and its base revision, builds both compilers with the same optimization flags, and links each against the same runtime archives. It then runs the A/B harness and uploads `benchmark-results.json` as a workflow artifact.
+
+Results are host-specific microbenchmarks, not universal performance guarantees. Compare the baseline and candidate values from the same run; do not compare raw milliseconds from different runners or unrelated historical environments.
