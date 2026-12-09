@@ -1837,11 +1837,15 @@ private:
                 if (loopDepth_ == 0) fail("continue can only be used inside a loop", s->line, s->column);
                 break;
             case Stmt::Try: {
+                const size_t symbolStart = inFunction_ ? currentFunction_->symbols.size() : mainSymbols_.size();
                 pushScope();
                 s->tryHandlerSymbol = declareWithStorage({"void", 0}, 48);
                 if (s->init) checkStmt(s->init);
                 else for (const auto& child : s->body) checkStmt(child);
                 s->scopeSymbols = scopeSymbols_.back();
+                const auto& allocatedSymbols = inFunction_ ? currentFunction_->symbols : mainSymbols_;
+                for (size_t i = symbolStart; i < allocatedSymbols.size(); ++i)
+                    s->scopeSymbols.push_back(allocatedSymbols[i]);
                 popScope();
 
                 pushScope();
