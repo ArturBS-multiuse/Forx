@@ -2183,11 +2183,23 @@ private:
                         if (s->expr->type.base == "any" && s->expr2->type.base != "any" && s->expr2->type.base != "null") genAnyBox(s->expr2);
                         else genExpr(s->expr2);
                     } else {
-                        text_ << "  mov rax, QWORD PTR [rbp-" << off << "]\n";
-                        emitPush("rax"); genExpr(s->expr2); text_ << "  mov rcx, rax\n"; emitPop("rax");
-                        emitArithmetic(s->op.substr(0, 1), s->expr->type);
+                        const auto rhsConstant = constantInteger(s->expr2);
+                        const bool directAddSub = s->expr->type.base == "int" &&
+                            (s->op == "+=" || s->op == "-=") && rhsConstant &&
+                            fitsSignedImmediate32(*rhsConstant);
+                        if (directAddSub) {
+                            text_ << "  " << (s->op == "+=" ? "add" : "sub")
+                                  << " QWORD PTR [rbp-" << off << "], " << *rhsConstant
+                                  << "\n  jo __forx_arithmetic_panic\n";
+                        } else {
+                            text_ << "  mov rax, QWORD PTR [rbp-" << off << "]\n";
+                            emitPush("rax"); genExpr(s->expr2); text_ << "  mov rcx, rax\n"; emitPop("rax");
+                            emitArithmetic(s->op.substr(0, 1), s->expr->type);
+                            text_ << "  mov QWORD PTR [rbp-" << off << "], rax\n";
+                        }
                     }
-                    text_ << "  mov QWORD PTR [rbp-" << off << "], rax\n";
+                    if (s->op == "=")
+                        text_ << "  mov QWORD PTR [rbp-" << off << "], rax\n";
                 } else {
                     genLValueAddress(s->expr);
                     emitPush("rax");
@@ -2406,11 +2418,40 @@ private:
                 for (size_t i = 0; i < s->compareArms.size(); ++i) {
                     const auto& arm = s->compareArms[i];
                     if (arm.noone) continue;
+                    const Type subjectType = sema_.symbolType(s->compareSymbol);
+                    if (subjectType.base == "string" && arm.value->kind == Expr::StringLiteral) {
+                        const std::string leftOk = newLabel("compare_string_subject");
+                        const std::string empty = stringLabel("");
+                        const std::string value = stringLabel(arm.value->text);
+                        text_ << "  mov rdi, QWORD PTR [rbp-" << subjectOff << "]\n"
+                              << "  test rdi, rdi\n  jnz " << leftOk << "\n"
+                              << "  lea rdi, [rip+" << empty << "]\n"
+                              << leftOk << ":\n"
+                              << "  lea rsi, [rip+" << value << "]\n";
+                        emitCall("strcmp@PLT");
+                        text_ << "  test eax, eax\n  je " << armLabels[i] << "\n";
+                        continue;
+                    }
+
+                    const bool rawScalar = subjectType.base == "int" || subjectType.base == "bool" ||
+                        subjectType.base == "error" || subjectType.base == "null" || subjectType.isPointer();
+                    const auto constant = rawScalar ? constantInteger(arm.value) : std::nullopt;
+                    if (constant) {
+                        if (fitsSignedImmediate32(*constant)) {
+                            text_ << "  cmp QWORD PTR [rbp-" << subjectOff << "], " << *constant << "\n";
+                        } else {
+                            text_ << "  movabs r11, " << *constant << "\n"
+                                  << "  cmp QWORD PTR [rbp-" << subjectOff << "], r11\n";
+                        }
+                        text_ << "  je " << armLabels[i] << "\n";
+                        continue;
+                    }
+
                     auto lhs = std::make_shared<Expr>();
                     lhs->kind = Expr::Name;
                     lhs->text = "<compare>";
                     lhs->symbol = s->compareSymbol;
-                    lhs->type = sema_.symbolType(s->compareSymbol);
+                    lhs->type = subjectType;
                     lhs->line = s->line;
                     lhs->column = s->column;
                     auto equality = std::make_shared<Expr>();
@@ -2483,6 +2524,33 @@ private:
         text_ << "  mov rdi, " << anyTag(e->type) << "\n";
         emitPop("rsi");
         emitCall("__forx_any_box");
+    }
+
+    std::optional<int64_t> constantInteger(const ExprPtr& e) const {
+        if (!e) return std::nullopt;
+        switch (e->kind) {
+            case Expr::IntLiteral:
+            case Expr::ErrorCode:
+                return e->intValue;
+            case Expr::BoolLiteral:
+                return e->boolValue ? int64_t{1} : int64_t{0};
+            case Expr::Name:
+                if (e->text == "null") return int64_t{0};
+                return std::nullopt;
+            case Expr::Unary: {
+                const auto value = constantInteger(e->left);
+                if (!value) return std::nullopt;
+                if (e->text == "+") return value;
+                if (e->text == "-" && *value != INT64_MIN) return -*value;
+                return std::nullopt;
+            }
+            default:
+                return std::nullopt;
+        }
+    }
+
+    static bool fitsSignedImmediate32(int64_t value) {
+        return value >= INT32_MIN && value <= INT32_MAX;
     }
 
     void genExpr(const ExprPtr& e) {
@@ -2608,6 +2676,40 @@ private:
             emitCall("__fg_concat");
             return;
         }
+        const auto rhsConstant = constantInteger(e->right);
+        if (rhsConstant && e->left->type.base == "int" &&
+            (op == "+" || op == "-" || op == "*")) {
+            genExpr(e->left);
+            if (fitsSignedImmediate32(*rhsConstant)) {
+                if (op == "+")
+                    text_ << "  add rax, " << *rhsConstant << "\n";
+                else if (op == "-")
+                    text_ << "  sub rax, " << *rhsConstant << "\n";
+                else
+                    text_ << "  imul rax, rax, " << *rhsConstant << "\n";
+                text_ << "  jo __forx_arithmetic_panic\n";
+            } else {
+                text_ << "  movabs rcx, " << *rhsConstant << "\n";
+                emitArithmetic(op, e->type);
+            }
+            return;
+        }
+
+        const Type leftType = e->left->type;
+        const bool rawScalar = leftType.base == "int" || leftType.base == "bool" ||
+            leftType.base == "error" || leftType.base == "null" || leftType.isPointer();
+        if (rhsConstant && rawScalar &&
+            (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=")) {
+            genExpr(e->left);
+            if (fitsSignedImmediate32(*rhsConstant)) {
+                text_ << "  cmp rax, " << *rhsConstant << "\n";
+            } else {
+                text_ << "  movabs rcx, " << *rhsConstant << "\n  cmp rax, rcx\n";
+            }
+            emitCompareSet(op, true);
+            return;
+        }
+
         genExpr(e->left);
         emitPush("rax");
         genExpr(e->right);
@@ -3654,16 +3756,26 @@ static std::string optimizeAssembly(std::string assembly) {
         {"sete", "jne"}, {"setne", "je"}, {"setb", "jae"}, {"setbe", "ja"},
         {"seta", "jbe"}, {"setae", "jb"}
     };
+    static const std::unordered_map<std::string, std::string> directBranches = {
+        {"setl", "jl"}, {"setle", "jle"}, {"setg", "jg"}, {"setge", "jge"},
+        {"sete", "je"}, {"setne", "jne"}, {"setb", "jb"}, {"setbe", "jbe"},
+        {"seta", "ja"}, {"setae", "jae"}
+    };
     for (size_t i = 0; i < lines.size(); ++i) {
         std::string t = trim(lines[i]);
-        if (i + 4 < lines.size() && t == "cmp rax, rcx") {
+        if (i + 4 < lines.size() && t.rfind("cmp rax,", 0) == 0) {
             const std::string setLine = trim(lines[i + 1]);
             const auto split = setLine.find(' ');
             const std::string setOp = split == std::string::npos ? "" : setLine.substr(0, split);
-            const auto branch = inverseBranches.find(setOp);
-            if (branch != inverseBranches.end() && trim(lines[i + 2]) == "movzx rax, al" &&
-                trim(lines[i + 3]) == "test rax, rax" && trim(lines[i + 4]).rfind("jz ", 0) == 0) {
-                const std::string label = trim(lines[i + 4]).substr(3);
+            const std::string branchLine = trim(lines[i + 4]);
+            const bool branchOnFalse = branchLine.rfind("jz ", 0) == 0;
+            const bool branchOnTrue = branchLine.rfind("jnz ", 0) == 0;
+            const auto& branchMap = branchOnFalse ? inverseBranches : directBranches;
+            const auto branch = branchMap.find(setOp);
+            if ((branchOnFalse || branchOnTrue) && branch != branchMap.end() &&
+                trim(lines[i + 2]) == "movzx rax, al" &&
+                trim(lines[i + 3]) == "test rax, rax") {
+                const std::string label = branchLine.substr(branchOnFalse ? 3 : 4);
                 out << lines[i] << '\n';
                 const auto indent = lines[i + 4].find_first_not_of(" \t");
                 out << (indent == std::string::npos ? "" : lines[i + 4].substr(0, indent))
