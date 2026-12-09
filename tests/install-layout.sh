@@ -18,12 +18,12 @@ LIBDIR="$STAGE/usr/local/lib/forx"
 [ ! -L "$FORX" ]
 [ -L "$FRX" ]
 [ "$(readlink "$FRX")" = "forx" ]
-[ "$("$FRX" --version)" = "Forx 1.0.01 (Oficial)" ]
+[ "$("$FRX" --version)" = "Forx 1.2.00 (Oficial)" ]
 [ -f "$LIBDIR/libforx_gc_runtime.a" ]
 [ -f "$LIBDIR/libforx_fs_runtime.a" ]
 [ -f "$LIBDIR/libforx_container_runtime.a" ]
 [ -f "$LIBDIR/libforx_net_runtime.a" ]
-[ "$($FORX --version)" = "Forx 1.0.01 (Oficial)" ]
+[ "$($FORX --version)" = "Forx 1.2.00 (Oficial)" ]
 
 # The binary must locate its GC runtime from ../lib/forx even when invoked by absolute path.
 if ! FORX_VERBOSE=1 "$FORX" run "$ROOT/examples/hello.fx" > "$WORK/direct.out"; then

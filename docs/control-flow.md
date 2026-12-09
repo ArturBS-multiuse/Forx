@@ -1,6 +1,6 @@
 # Control flow, comparison, and runtime errors
 
-Forx 1.0.01 supports loop transfers, multi-branch comparison, and runtime error handlers.
+Forx 1.2.00 supports loop transfers, multi-branch comparison, and runtime error handlers.
 
 ## break and continue
 

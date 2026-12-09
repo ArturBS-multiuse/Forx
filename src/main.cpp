@@ -28,7 +28,7 @@
 
 namespace fs = std::filesystem;
 
-static constexpr const char* VERSION = "1.0.01";
+static constexpr const char* VERSION = "1.2.00";
 
 static std::string diagnosticCodeFor(const std::string& message) {
     // Keep this mapping deterministic and category-based. The text is never

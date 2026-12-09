@@ -1,4 +1,4 @@
-# Known limitations (Forx 1.0.01)
+# Known limitations (Forx 1.2.00)
 
 - **Platform.** The prebuilt release targets Linux x86-64 only.
 - **Native code needs frx.** `forx run` and `forx build` on a file that imports a library do not compile the library's C sources. Use `frx run` or `frx build`.

@@ -1,6 +1,6 @@
 # Error table
 
-Forx 1.0.01. Compiler diagnostics are compact on purpose.
+Forx 1.2.00. Compiler diagnostics are compact on purpose.
 
 ## Diagnostic format
 
