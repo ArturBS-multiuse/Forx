@@ -258,7 +258,7 @@ struct Expr {
 };
 
 struct Stmt {
-    enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For, Defer, Trash } kind;
+    enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For, Defer, Trash, With } kind;
     std::string name;
     std::string op;
     Type declaredType;
@@ -266,6 +266,7 @@ struct Stmt {
     int64_t requestedStorageBytes = 0;
     bool boxAnyReturn = false;
     int symbol = -1;
+    int withSymbol = -1;
     ExprPtr expr, expr2;
     StmtPtr init, step;
     std::vector<StmtPtr> body, elseBody;
@@ -461,6 +462,19 @@ private:
         return s;
     }
 
+    StmtPtr parseWith(const Token& start) {
+        auto s = makeStmt(Stmt::With, start);
+        s->expr = parseExpression();
+        if (match("as")) {
+            if (!checkKind(Token::Identifier)) error("expected an alias name after 'as' in with statement");
+            s->name = advance().text;
+        }
+        consume("{", "expected '{' after with expression");
+        --current_;
+        s->body = parseBlock()->body;
+        return s;
+    }
+
     StmtPtr parseStatement() {
         if (match("{")) {
             --current_;
@@ -491,6 +505,7 @@ private:
         if (match("if")) return parseIf(previous());
         if (match("while")) return parseWhile(previous());
         if (match("for")) return parseFor(previous());
+        if (match("with")) return parseWith(previous());
         return parseSimpleStatement(true);
     }
 
@@ -1019,6 +1034,7 @@ public:
         currentModule_ = "";
         scopes_.clear();
         scopeSymbols_.clear();
+        withFields_.clear();
         pushScope();
         mainSymbols_.clear();
         inFunction_ = false;
@@ -1061,6 +1077,8 @@ private:
     std::unordered_map<int, std::string> containerTargets_;
     std::vector<std::unordered_map<std::string, SymbolInfo>> scopes_;
     std::vector<std::vector<int>> scopeSymbols_;
+    // Unqualified fields exposed by active, non-aliased with blocks.
+    std::vector<std::unordered_map<std::string, int>> withFields_;
     std::unordered_map<int, Type> symbolTypes_;
     std::unordered_map<int, size_t> symbolStorageBytes_;
     std::unordered_set<int> pointerParameters_;
@@ -1105,6 +1123,14 @@ private:
         scope[alias] = shared;
         return shared.id;
     }
+    int declareWithStorage(const Type& type) {
+        const int id = nextSymbol_++;
+        if (inFunction_) currentFunction_->symbols.push_back(id);
+        else mainSymbols_.push_back(id);
+        scopeSymbols_.back().push_back(id);
+        symbolTypes_[id] = type;
+        return id;
+    }
     bool importedStd(const std::string& name) const {
         return project_.stdFunctions.count(name) != 0;
     }
@@ -1144,6 +1170,7 @@ private:
         fn->symbols.clear();
         scopes_.clear();
         scopeSymbols_.clear();
+        withFields_.clear();
         pushScope();
         if (fn->params.size() > 6) fail("functions are limited to six parameters in this beta", fn->line, fn->column);
         std::unordered_set<std::string> paramNames;
@@ -1190,8 +1217,26 @@ private:
             case Expr::Lambda: e->type = {"Cont", 0}; return e->type;
             case Expr::Name: {
                 if (e->text == "null") { e->type = {"null", 0}; return e->type; }
+                // Synthetic names are used for the cached receiver of a with block.
+                if (e->symbol >= 0) {
+                    e->type = symbolType(e->symbol);
+                    return e->type;
+                }
                 SymbolInfo* sym = findSymbol(e->text);
                 if (!sym) {
+                    for (auto context = withFields_.rbegin(); context != withFields_.rend(); ++context) {
+                        auto field = context->find(e->text);
+                        if (field == context->end()) continue;
+                        auto owner = std::make_shared<Expr>();
+                        owner->kind = Expr::Name;
+                        owner->text = "<with>";
+                        owner->symbol = field->second;
+                        owner->line = e->line;
+                        owner->column = e->column;
+                        e->kind = Expr::Member;
+                        e->left = owner;
+                        return checkExpr(e);
+                    }
                     const std::string local = currentModule_.empty() ? e->text : currentModule_ + "." + e->text;
                     auto fn = functions_.find(local);
                     if (fn == functions_.end()) fn = functions_.find(e->text);
@@ -1705,6 +1750,51 @@ private:
                 popScope();
                 break;
             }
+            case Stmt::With: {
+                Type ownerType = checkExpr(s->expr);
+                if (ownerType.pointers > 0 && ownerType.pointers == 1 && structs_.count(ownerType.base)) {
+                    auto dereference = std::make_shared<Expr>();
+                    dereference->kind = Expr::Unary;
+                    dereference->text = "*";
+                    dereference->left = s->expr;
+                    dereference->line = s->line;
+                    dereference->column = s->column;
+                    s->expr = dereference;
+                    ownerType = checkExpr(s->expr);
+                }
+                if (ownerType.array || ownerType.pointers != 0 || !structs_.count(ownerType.base))
+                    fail("with requires a struct value or a pointer to a struct", s->line, s->column);
+
+                const StructDef& definition = structs_.at(ownerType.base);
+                if (s->name.empty()) {
+                    for (const auto& field : definition.fields) {
+                        for (const auto& context : withFields_) {
+                            if (context.count(field.name))
+                                fail("with contexts overlap on field '" + field.name +
+                                     "'; use 'as' to keep one context explicitly named", s->line, s->column);
+                        }
+                    }
+                }
+
+                pushScope();
+                s->withSymbol = declareWithStorage(ownerType);
+                if (!s->name.empty()) {
+                    auto& scope = scopes_.back();
+                    if (scope.count(s->name))
+                        fail("variable '" + s->name + "' is already declared in this scope", s->line, s->column);
+                    scope[s->name] = {ownerType, s->withSymbol};
+                } else {
+                    std::unordered_map<std::string, int> bindings;
+                    for (const auto& field : definition.fields) bindings[field.name] = s->withSymbol;
+                    withFields_.push_back(std::move(bindings));
+                }
+
+                for (const auto& child : s->body) checkStmt(child);
+                s->scopeSymbols = scopeSymbols_.back();
+                if (s->name.empty()) withFields_.pop_back();
+                popScope();
+                break;
+            }
         }
     }
 
@@ -2062,6 +2152,13 @@ private:
                 for (const auto& child : s->body) genStmt(child);
                 if (s->step) genStmt(s->step);
                 text_ << "  jmp " << start << "\n" << end << ":\n";
+                emitClearSymbols(s->scopeSymbols);
+                break;
+            }
+            case Stmt::With: {
+                genExpr(s->expr);
+                text_ << "  mov QWORD PTR [rbp-" << offsetOf(s->withSymbol) << "], rax\n";
+                for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
                 break;
             }
