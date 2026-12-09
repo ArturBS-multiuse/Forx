@@ -3617,7 +3617,8 @@ private:
                 optimizeList(block->body); out.push_back(std::move(block));
             } else {
                 out.push_back(std::move(s));
-                if (out.back()->kind == Stmt::Return) terminated = true;
+                if (out.back()->kind == Stmt::Return || out.back()->kind == Stmt::Break ||
+                    out.back()->kind == Stmt::Continue) terminated = true;
             }
         }
         list = std::move(out);
@@ -3627,6 +3628,10 @@ private:
         if (s->init) optimizeStmt(s->init);
         if (s->step) optimizeStmt(s->step);
         optimizeList(s->body); optimizeList(s->elseBody);
+        for (auto& arm : s->compareArms) {
+            fold(arm.value);
+            optimizeList(arm.body);
+        }
     }
 };
 
