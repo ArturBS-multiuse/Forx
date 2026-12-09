@@ -1,7 +1,11 @@
 #define _GNU_SOURCE
 #include <pthread.h>
 #include <setjmp.h>
-#include <stdint.h>\n\n// Exception handler chain is per-thread so traps in container workers cannot\n// jump into another thread's stack frame.\n_Thread_local void *__forx_handler_top = 0;
+#include <stdint.h>
+
+// Exception handler chain is per-thread so traps in container workers cannot
+// jump into another thread's stack frame.
+_Thread_local void *__forx_handler_top = 0;
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
