@@ -40,3 +40,33 @@ trash point;
 ```
 
 A typed variable can request additional stack-frame storage with `var name type = @N`. The requested reservation is at least 8 bytes and is aligned by the compiler; struct payloads continue to use the managed runtime representation. Nested structs and struct fields that hold managed references are kept alive by the collector through the object that contains them.
+
+## With blocks
+
+A `with` block opens a struct context and exposes that struct's fields as unqualified
+names for the duration of the block:
+
+```forx
+with square {
+    var half int = x / 2;
+    x = x + 1;
+}
+```
+
+The expression is evaluated once when entering the block. A struct value or a pointer to a
+struct can be used.
+
+Nested unaliased contexts are allowed only when their promoted field names do not overlap.
+For example, nesting two structs that both contain `x` is a compile-time error. Use `as`
+to keep the nested struct explicitly named instead:
+
+```forx
+with square {
+    with pointer as p {
+        var difference int = x - p.x;
+    }
+}
+```
+
+An aliased context does not promote its fields; access them through the alias (such as
+`p.x`). This avoids ambiguous field names while keeping the outer context's fields available.
