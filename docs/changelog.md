@@ -2,6 +2,13 @@
 
 ## 1.0.01
 
+- Add `break` and `continue` for `while` and `for` loops.
+- Add `compare` with ordered typed cases and a unique `noone` fallback.
+- Add `try` / `catch error as name` for runtime traps, including error propagation across Forx calls.
+- Support combining `try` with a `with` struct-access block.
+- Execute deferred cleanup registered in a protected block when a runtime trap is caught.
+- Add regression coverage for successful control flow, caught arithmetic errors, and invalid loop transfers.
+
 - Replace the misleading `@bytesreservados` intrinsic with explicit `@N` byte reservations.
 - Define `var name type` as the only supported declaration order.
 - Allocate the requested per-variable storage in the stack frame with 8-byte slot alignment.
