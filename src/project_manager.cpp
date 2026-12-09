@@ -796,7 +796,7 @@ static int commandShortcuts(int argc, char** argv, const char* argv0) {
 
 static void printManagerUsage() {
     std::cout
-        << "Forx 1.0.01 - compiler and project manager\n\n"
+        << "Forx 1.2.00 - compiler and project manager\n\n"
         << "Usage:\n"
         << "  forx init [dir] [--name NAME] [--force]\n"
         << "  forx install [module ...] [--force]\n"
