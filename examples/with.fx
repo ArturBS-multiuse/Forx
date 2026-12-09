@@ -16,6 +16,12 @@ struct Color {
     green int;
 }
 
+func squareTotal(value Square) int {
+    with value {
+        return x + y;
+    }
+}
+
 var square Square;
 square.x = 20;
 square.y = 10;
@@ -48,10 +54,14 @@ with square {
 }
 
 var pointerRef *Pointer = &pointer;
+with pointerRef {
+    x = x + 3;
+}
 with pointerRef as p {
     std.println(p.x);
 }
 
+std.println(squareTotal(square));
 std.println(square.x + pointer.y);
 trash pointerRef;
 trash pointer;
