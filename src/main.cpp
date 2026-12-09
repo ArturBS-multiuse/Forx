@@ -283,7 +283,7 @@ struct Stmt {
     StmtPtr init, step;
     std::vector<StmtPtr> body, elseBody;
     std::vector<CompareArm> compareArms;
-    std::vector<int> scopeSymbols, elseScopeSymbols;
+    std::vector<int> scopeSymbols, elseScopeSymbols, bodyScopeSymbols;
     int line = 1, column = 1;
 };
 
@@ -1820,9 +1820,12 @@ private:
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("for condition must be bool", s->line, s->column);
                 if (s->step) checkStmt(s->step);
+                pushScope();
                 ++loopDepth_;
                 for (const auto& child : s->body) checkStmt(child);
                 --loopDepth_;
+                s->bodyScopeSymbols = scopeSymbols_.back();
+                popScope();
                 s->scopeSymbols = scopeSymbols_.back();
                 popScope();
                 break;
@@ -1973,9 +1976,21 @@ private:
     std::string returnLabel_;
     int currentDeferMarkOffset_ = 0;
     std::vector<int> currentSymbols_;
-    struct LoopTarget { std::string breakLabel; std::string continueLabel; size_t tryDepth = 0; };
+    struct LoopTarget {
+        std::string breakLabel;
+        std::string continueLabel;
+        size_t breakScopeDepth = 0;
+        size_t continueScopeDepth = 0;
+        size_t tryDepth = 0;
+    };
     std::vector<LoopTarget> loopTargets_;
     std::vector<int> activeTryHandlerSymbols_;
+    std::vector<std::vector<int>> activeScopeSymbols_;
+
+    void emitClearScopesTo(size_t depth) {
+        for (size_t i = activeScopeSymbols_.size(); i > depth; --i)
+            emitClearSymbols(activeScopeSymbols_[i - 1]);
+    }
 
     void emitRestoreTryHandlers(size_t keepDepth = 0) {
         for (size_t i = activeTryHandlerSymbols_.size(); i > keepDepth; --i) {
@@ -2081,6 +2096,7 @@ private:
         stackDepth_ = 0;
         loopTargets_.clear();
         activeTryHandlerSymbols_.clear();
+        activeScopeSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
         const std::string label = functionLabel(fn.module.empty() ? fn.name : fn.module + "." + fn.name);
         returnLabel_ = newLabel("return");
@@ -2110,6 +2126,7 @@ private:
         stackDepth_ = 0;
         loopTargets_.clear();
         activeTryHandlerSymbols_.clear();
+        activeScopeSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
         text_ << ".globl main\n.type main, @function\nmain:\n";
         text_ << "  push rbp\n  mov rbp, rsp\n";
@@ -2130,8 +2147,10 @@ private:
     void genStmt(const StmtPtr& s) {
         switch (s->kind) {
             case Stmt::Block:
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 break;
             case Stmt::VarDecl: {
                 int off = offsetOf(s->symbol);
@@ -2250,6 +2269,7 @@ private:
             case Stmt::Continue: {
                 if (loopTargets_.empty()) throw std::runtime_error("internal compiler error: loop transfer without target");
                 const LoopTarget& target = loopTargets_.back();
+                emitClearScopesTo(s->kind == Stmt::Break ? target.breakScopeDepth : target.continueScopeDepth);
                 emitRestoreTryHandlers(target.tryDepth);
                 text_ << "  jmp " << (s->kind == Stmt::Break ? target.breakLabel : target.continueLabel) << "\n";
                 break;
@@ -2271,11 +2291,15 @@ private:
                 std::string endLabel = newLabel("endif");
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << elseLabel << "\n";
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 text_ << "  jmp " << endLabel << "\n" << elseLabel << ":\n";
+                activeScopeSymbols_.push_back(s->elseScopeSymbols);
                 for (const auto& child : s->elseBody) genStmt(child);
                 emitClearSymbols(s->elseScopeSymbols);
+                activeScopeSymbols_.pop_back();
                 text_ << endLabel << ":\n";
                 break;
             }
@@ -2285,10 +2309,13 @@ private:
                 text_ << start << ":\n";
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << end << "\n";
-                loopTargets_.push_back({end, start, activeTryHandlerSymbols_.size()});
+                const size_t loopScopeDepth = activeScopeSymbols_.size();
+                loopTargets_.push_back({end, start, loopScopeDepth, loopScopeDepth, activeTryHandlerSymbols_.size()});
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
-                loopTargets_.pop_back();
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
+                loopTargets_.pop_back();
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 break;
             }
@@ -2296,24 +2323,33 @@ private:
                 std::string start = newLabel("for");
                 std::string stepLabel = newLabel("for_step");
                 std::string end = newLabel("endfor");
+                const size_t breakScopeDepth = activeScopeSymbols_.size();
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 if (s->init) genStmt(s->init);
                 text_ << start << ":\n";
                 genExpr(s->expr);
                 text_ << "  test rax, rax\n  jz " << end << "\n";
-                loopTargets_.push_back({end, stepLabel, activeTryHandlerSymbols_.size()});
+                const size_t continueScopeDepth = activeScopeSymbols_.size();
+                loopTargets_.push_back({end, stepLabel, breakScopeDepth, continueScopeDepth, activeTryHandlerSymbols_.size()});
+                activeScopeSymbols_.push_back(s->bodyScopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
+                emitClearSymbols(s->bodyScopeSymbols);
+                activeScopeSymbols_.pop_back();
                 loopTargets_.pop_back();
                 text_ << stepLabel << ":\n";
                 if (s->step) genStmt(s->step);
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 break;
             }
             case Stmt::With: {
                 genExpr(s->expr);
                 text_ << "  mov QWORD PTR [rbp-" << offsetOf(s->withSymbol) << "], rax\n";
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 for (const auto& child : s->body) genStmt(child);
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 break;
             }
             case Stmt::Try: {
@@ -2334,16 +2370,20 @@ private:
                 text_ << "  lea rax, [rbp-" << handlerOff << "]\n";
                 text_ << "  mov QWORD PTR [rip+__forx_handler_top], rax\n";
                 activeTryHandlerSymbols_.push_back(s->tryHandlerSymbol);
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 if (s->init) genStmt(s->init);
                 else for (const auto& child : s->body) genStmt(child);
+                activeScopeSymbols_.pop_back();
                 activeTryHandlerSymbols_.pop_back();
                 text_ << "  mov rax, QWORD PTR [rbp-" << handlerOff << "]\n";
                 text_ << "  mov QWORD PTR [rip+__forx_handler_top], rax\n";
                 emitClearSymbols(s->scopeSymbols);
                 text_ << "  jmp " << endLabel << "\n" << catchLabel << ":\n";
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.push_back(s->elseScopeSymbols);
                 for (const auto& child : s->elseBody) genStmt(child);
                 emitClearSymbols(s->elseScopeSymbols);
+                activeScopeSymbols_.pop_back();
                 text_ << endLabel << ":\n";
                 break;
             }
@@ -2356,6 +2396,7 @@ private:
                     armLabels.push_back(newLabel("compare_case"));
                     if (s->compareArms[i].noone) defaultArm = static_cast<int>(i);
                 }
+                activeScopeSymbols_.push_back(s->scopeSymbols);
                 genExpr(s->expr);
                 text_ << "  mov QWORD PTR [rbp-" << subjectOff << "], rax\n";
                 for (size_t i = 0; i < s->compareArms.size(); ++i) {
@@ -2383,11 +2424,14 @@ private:
                 else text_ << "  jmp " << endLabel << "\n";
                 for (size_t i = 0; i < s->compareArms.size(); ++i) {
                     text_ << armLabels[i] << ":\n";
+                    activeScopeSymbols_.push_back(s->compareArms[i].scopeSymbols);
                     for (const auto& child : s->compareArms[i].body) genStmt(child);
                     emitClearSymbols(s->compareArms[i].scopeSymbols);
+                    activeScopeSymbols_.pop_back();
                     text_ << "  jmp " << endLabel << "\n";
                 }
                 emitClearSymbols(s->scopeSymbols);
+                activeScopeSymbols_.pop_back();
                 text_ << endLabel << ":\n";
                 break;
             }
