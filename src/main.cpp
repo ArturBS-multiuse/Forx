@@ -2677,7 +2677,7 @@ private:
             return;
         }
         const auto rhsConstant = constantInteger(e->right);
-        if (rhsConstant && e->left->type.base == "int" &&
+        if (rhsConstant && e->left->type.isNumeric() && e->left->type.base == "int" &&
             (op == "+" || op == "-" || op == "*")) {
             genExpr(e->left);
             if (fitsSignedImmediate32(*rhsConstant)) {
