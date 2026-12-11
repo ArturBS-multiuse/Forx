@@ -24,6 +24,7 @@
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
 #include <process.h>
 #include <io.h>
@@ -1965,7 +1966,7 @@ public:
         out << ".text\n";
         for (const auto& p : project_.ordered) for (const auto& fn : p->functions)
             if (fn->isExtern) out << ".extern " << fn->externalSymbol << "\n";
-        out << ".extern __forx_handler_top\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
+        out << ".extern forx_handler_get\n.extern forx_handler_set\n.extern forx_panic_exit\n.extern forx_net_init\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
         out << text_.str();
         out << runtimeAssembly();
         out << ".section .note.GNU-stack,\"\",@progbits\n";
@@ -2007,7 +2008,7 @@ private:
         for (size_t i = activeTryHandlerSymbols_.size(); i > keepDepth; --i) {
             const int off = offsetOf(activeTryHandlerSymbols_[i - 1]);
             text_ << "  mov r11, QWORD PTR [rbp-" << off << "]\n";
-            text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, r11\n";
+            text_ << "  mov rdi, r11\n"; emitCall("forx_handler_set");
         }
     }
 
@@ -2400,7 +2401,7 @@ private:
                 activeScopeSymbols_.pop_back();
                 activeTryHandlerSymbols_.pop_back();
                 text_ << "  mov rax, QWORD PTR [rbp-" << handlerOff << "]\n";
-                text_ << "  mov QWORD PTR fs:__forx_handler_top@tpoff, rax\n";
+                text_ << "  mov rdi, rax\n"; emitCall("forx_handler_set");
                 emitClearSymbols(s->scopeSymbols);
                 text_ << "  jmp " << endLabel << "\n" << catchLabel << ":\n";
                 emitClearSymbols(s->scopeSymbols);
@@ -3878,10 +3879,20 @@ static fs::path currentExecutablePath(const char* argv0) {
         if (pathValue) {
             std::stringstream paths(pathValue);
             std::string entry;
+#if defined(_WIN32)
+            while (std::getline(paths, entry, ';')) {
+#else
             while (std::getline(paths, entry, ':')) {
+#endif
                 fs::path candidate = (entry.empty() ? fs::path(".") : fs::path(entry)) / argument;
                 ec.clear();
-                if (fs::is_regular_file(candidate, ec) && !ec && ::access(candidate.c_str(), X_OK) == 0) {
+                if (fs::is_regular_file(candidate, ec) && !ec
+#if defined(_WIN32)
+                    && ::_access(candidate.string().c_str(), 0) == 0
+#else
+                    && ::access(candidate.c_str(), X_OK) == 0
+#endif
+                ) {
                     fs::path resolved = fs::canonical(candidate, ec);
                     if (!ec) return resolved;
                 }
@@ -4198,9 +4209,14 @@ int main(int argc, char** argv) {
         const fs::path runtimeDir = findRuntimeDirectory(compilerDir);
         const auto runtimeSourcePath = [&](const std::string& filename) {
             const std::vector<fs::path> candidates = {
+#if defined(_WIN32)
+                compilerDir.parent_path() / "src" / "windows_x86_64" / filename,
+                compilerDir.parent_path().parent_path() / "src" / "windows_x86_64" / filename
+#else
                 compilerDir.parent_path() / "src" / filename, // legacy source layout
                 compilerDir.parent_path() / "src" / "linux_x86_64" / filename,
                 compilerDir.parent_path().parent_path() / "src" / "linux_x86_64" / filename
+#endif
             };
             for (const auto& candidate : candidates) {
                 std::error_code ec;
