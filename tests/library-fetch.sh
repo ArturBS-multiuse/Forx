@@ -3,7 +3,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-FORX=${FORX:-"$ROOT/bin/forx-linux-x86_64"}
+FORX=${FORX:-"$ROOT/bin/linux_x86_64/forx"}
 FRX=${FRX:-"$FORX"}
 [ -x "$FRX" ] || { echo "Forx CLI not found: $FRX" >&2; exit 1; }
 
