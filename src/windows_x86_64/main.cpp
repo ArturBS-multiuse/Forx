@@ -3947,11 +3947,11 @@ static std::string windowsAssembly(std::string assembly) {
         }();
         if (trimmed.rfind(".type ", 0) == 0 || trimmed.rfind(".size ", 0) == 0 ||
             trimmed.rfind(".section .note.GNU-stack", 0) == 0) continue;
-        output << line << '\\n';
+        output << line << '\n';
     }
     assembly = output.str();
-    replaceAll(".section .rodata", ".section .rdata,\\"dr\\"");
-    replaceAll(".section .bss", ".section .bss,\\"bw\\"");
+    replaceAll(".section .rodata", ".section .rdata,\"dr\"");
+    replaceAll(".section .bss", ".section .bss,\"bw\"");
     replaceAll("@PLT", "");
 
     const std::vector<std::pair<std::string, std::string>> symbols = {
@@ -4072,27 +4072,27 @@ static std::string windowsAssembly(std::string assembly) {
     // stdin is exposed by a small accessor rather than an ELF data relocation.
     replaceAll(".extern forx_sysv_stdin", "");
     replaceAll(".extern stdin", ".extern forx_sysv_stdin");
-    replaceAll("mov rdx, QWORD PTR [rip+stdin]", "call forx_sysv_stdin\\n  mov rdx, rax");
+    replaceAll("mov rdx, QWORD PTR [rip+stdin]", "call forx_sysv_stdin\n  mov rdx, rax");
 
     // Replace Linux write/exit syscalls with the native CRT panic routine.
     const std::vector<std::pair<std::string, std::string>> panicBlocks = {
-        {"__forx_alloc_panic:\\n  mov eax, 44\\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\\n  jne __forx_catch_trap\\n  mov eax, 1\\n  mov edi, 2\\n  lea rsi, [rip+.Lforx_alloc_message]\\n  mov edx, 9\\n  syscall\\n  mov eax, 60\\n  mov edi, 73\\n  syscall\\n  ud2",
-         "__forx_alloc_panic:\\n  mov eax, 44\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 44\\n  lea rsi, [rip+.Lforx_alloc_message]\\n  mov edx, 9\\n  mov ecx, 73\\n  call forx_panic_exit\\n  ud2"},
-        {"__forx_bounds_panic:\\n  mov eax, 42\\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\\n  jne __forx_catch_trap\\n  mov eax, 1\\n  mov edi, 2\\n  lea rsi, [rip+.Lforx_bounds_message]\\n  mov edx, 9\\n  syscall\\n  mov eax, 60\\n  mov edi, 72\\n  syscall\\n  ud2",
-         "__forx_bounds_panic:\\n  mov eax, 42\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 42\\n  lea rsi, [rip+.Lforx_bounds_message]\\n  mov edx, 9\\n  mov ecx, 72\\n  call forx_panic_exit\\n  ud2"},
-        {"__forx_sleep_panic:\\n  mov eax, 46\\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\\n  jne __forx_catch_trap\\n  mov eax, 1\\n  mov edi, 2\\n  lea rsi, [rip+.Lforx_sleep_message]\\n  mov edx, 9\\n  syscall\\n  mov eax, 60\\n  mov edi, 74\\n  syscall\\n  ud2",
-         "__forx_sleep_panic:\\n  mov eax, 46\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 46\\n  lea rsi, [rip+.Lforx_sleep_message]\\n  mov edx, 9\\n  mov ecx, 74\\n  call forx_panic_exit\\n  ud2"},
-        {"__forx_null_panic:\\n  mov eax, 43\\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\\n  jne __forx_catch_trap\\n  mov eax, 1\\n  mov edi, 2\\n  lea rsi, [rip+.Lforx_null_message]\\n  mov edx, 9\\n  syscall\\n  mov eax, 60\\n  mov edi, 71\\n  syscall\\n  ud2",
-         "__forx_null_panic:\\n  mov eax, 43\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 43\\n  lea rsi, [rip+.Lforx_null_message]\\n  mov edx, 9\\n  mov ecx, 71\\n  call forx_panic_exit\\n  ud2"},
-        {"__forx_arithmetic_panic:\\n  mov eax, 45\\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\\n  jne __forx_catch_trap\\n  mov eax, 1\\n  mov edi, 2\\n  lea rsi, [rip+.Lforx_arithmetic_message]\\n  mov edx, 46\\n  syscall\\n  mov eax, 60\\n  mov edi, 70\\n  syscall\\n  ud2",
-         "__forx_arithmetic_panic:\\n  mov eax, 45\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 45\\n  lea rsi, [rip+.Lforx_arithmetic_message]\\n  mov edx, 46\\n  mov ecx, 70\\n  call forx_panic_exit\\n  ud2"}
+        {"__forx_alloc_panic:\n  mov eax, 44\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\n  jne __forx_catch_trap\n  mov eax, 1\n  mov edi, 2\n  lea rsi, [rip+.Lforx_alloc_message]\n  mov edx, 9\n  syscall\n  mov eax, 60\n  mov edi, 73\n  syscall\n  ud2",
+         "__forx_alloc_panic:\n  mov eax, 44\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 44\n  lea rsi, [rip+.Lforx_alloc_message]\n  mov edx, 9\n  mov ecx, 73\n  call forx_panic_exit\n  ud2"},
+        {"__forx_bounds_panic:\n  mov eax, 42\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\n  jne __forx_catch_trap\n  mov eax, 1\n  mov edi, 2\n  lea rsi, [rip+.Lforx_bounds_message]\n  mov edx, 9\n  syscall\n  mov eax, 60\n  mov edi, 72\n  syscall\n  ud2",
+         "__forx_bounds_panic:\n  mov eax, 42\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 42\n  lea rsi, [rip+.Lforx_bounds_message]\n  mov edx, 9\n  mov ecx, 72\n  call forx_panic_exit\n  ud2"},
+        {"__forx_sleep_panic:\n  mov eax, 46\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\n  jne __forx_catch_trap\n  mov eax, 1\n  mov edi, 2\n  lea rsi, [rip+.Lforx_sleep_message]\n  mov edx, 9\n  syscall\n  mov eax, 60\n  mov edi, 74\n  syscall\n  ud2",
+         "__forx_sleep_panic:\n  mov eax, 46\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 46\n  lea rsi, [rip+.Lforx_sleep_message]\n  mov edx, 9\n  mov ecx, 74\n  call forx_panic_exit\n  ud2"},
+        {"__forx_null_panic:\n  mov eax, 43\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\n  jne __forx_catch_trap\n  mov eax, 1\n  mov edi, 2\n  lea rsi, [rip+.Lforx_null_message]\n  mov edx, 9\n  syscall\n  mov eax, 60\n  mov edi, 71\n  syscall\n  ud2",
+         "__forx_null_panic:\n  mov eax, 43\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 43\n  lea rsi, [rip+.Lforx_null_message]\n  mov edx, 9\n  mov ecx, 71\n  call forx_panic_exit\n  ud2"},
+        {"__forx_arithmetic_panic:\n  mov eax, 45\n  cmp QWORD PTR fs:__forx_handler_top@tpoff, 0\n  jne __forx_catch_trap\n  mov eax, 1\n  mov edi, 2\n  lea rsi, [rip+.Lforx_arithmetic_message]\n  mov edx, 46\n  syscall\n  mov eax, 60\n  mov edi, 70\n  syscall\n  ud2",
+         "__forx_arithmetic_panic:\n  mov eax, 45\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 45\n  lea rsi, [rip+.Lforx_arithmetic_message]\n  mov edx, 46\n  mov ecx, 70\n  call forx_panic_exit\n  ud2"}
     };
     for (const auto& block : panicBlocks) replaceAll(block.first, block.second);
 
     // Be tolerant of harmless whitespace changes in the embedded assembly
     // when replacing the five Linux syscall-only panic paths.
     const auto replacePanicBody = [&](const std::string& label, const std::string& replacement) {
-        const std::string anchor = label + ":\\n";
+        const std::string anchor = label + ":\n";
         const size_t begin = assembly.find(anchor);
         if (begin == std::string::npos) return;
         const size_t instruction = begin + anchor.size();
@@ -4101,23 +4101,23 @@ static std::string windowsAssembly(std::string assembly) {
         assembly.replace(instruction, end + 3 - instruction, replacement);
     };
     replacePanicBody("__forx_alloc_panic",
-        "  mov eax, 44\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 44\\n  lea rsi, [rip+.Lforx_alloc_message]\\n  mov edx, 9\\n  mov ecx, 73\\n  call forx_panic_exit\\n  ud2");
+        "  mov eax, 44\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 44\n  lea rsi, [rip+.Lforx_alloc_message]\n  mov edx, 9\n  mov ecx, 73\n  call forx_panic_exit\n  ud2");
     replacePanicBody("__forx_bounds_panic",
-        "  mov eax, 42\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 42\\n  lea rsi, [rip+.Lforx_bounds_message]\\n  mov edx, 9\\n  mov ecx, 72\\n  call forx_panic_exit\\n  ud2");
+        "  mov eax, 42\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 42\n  lea rsi, [rip+.Lforx_bounds_message]\n  mov edx, 9\n  mov ecx, 72\n  call forx_panic_exit\n  ud2");
     replacePanicBody("__forx_sleep_panic",
-        "  mov eax, 46\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 46\\n  lea rsi, [rip+.Lforx_sleep_message]\\n  mov edx, 9\\n  mov ecx, 74\\n  call forx_panic_exit\\n  ud2");
+        "  mov eax, 46\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 46\n  lea rsi, [rip+.Lforx_sleep_message]\n  mov edx, 9\n  mov ecx, 74\n  call forx_panic_exit\n  ud2");
     replacePanicBody("__forx_null_panic",
-        "  mov eax, 43\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 43\\n  lea rsi, [rip+.Lforx_null_message]\\n  mov edx, 9\\n  mov ecx, 71\\n  call forx_panic_exit\\n  ud2");
+        "  mov eax, 43\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 43\n  lea rsi, [rip+.Lforx_null_message]\n  mov edx, 9\n  mov ecx, 71\n  call forx_panic_exit\n  ud2");
     replacePanicBody("__forx_arithmetic_panic",
-        "  mov eax, 45\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 45\\n  lea rsi, [rip+.Lforx_arithmetic_message]\\n  mov edx, 46\\n  mov ecx, 70\\n  call forx_panic_exit\\n  ud2");
+        "  mov eax, 45\n  call forx_handler_get\n  test rax, rax\n  jne __forx_catch_trap\n  mov edi, 45\n  lea rsi, [rip+.Lforx_arithmetic_message]\n  mov edx, 46\n  mov ecx, 70\n  call forx_panic_exit\n  ud2");
 
-    replaceAll("mov r11, QWORD PTR fs:__forx_handler_top@tpoff", "call forx_handler_get\\n  mov r11, rax");
-    replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rdx", "mov rdi, rdx\\n  push r11\\n  call forx_handler_set\\n  pop r11");
-    replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rax", "mov rdi, rax\\n  call forx_handler_set");
+    replaceAll("mov r11, QWORD PTR fs:__forx_handler_top@tpoff", "call forx_handler_get\n  mov r11, rax");
+    replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rdx", "mov rdi, rdx\n  push r11\n  call forx_handler_set\n  pop r11");
+    replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rax", "mov rdi, rax\n  call forx_handler_set");
 
     // Windows CRT invokes main using the Microsoft x64 ABI; this thunk forwards
     // into the compiler's System V internal ABI entry point.
-    assembly += "\\n.globl main\\nmain:\\n  sub rsp, 40\\n  call __forx_main_sysv\\n  add rsp, 40\\n  ret\\n";
+    assembly += "\n.globl main\nmain:\n  sub rsp, 40\n  call __forx_main_sysv\n  add rsp, 40\n  ret\n";
     return assembly;
 }
 #endif
