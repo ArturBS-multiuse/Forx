@@ -1964,8 +1964,14 @@ public:
         out << ".section .bss\n";
         out << ".align 8\n__fg_scan_i64: .zero 8\n__fg_scan_f64: .zero 8\n__fg_inputbuf: .zero 4096\n__forx_ipcheck_buffer: .zero 4\n";
         out << ".text\n";
-        for (const auto& p : project_.ordered) for (const auto& fn : p->functions)
-            if (fn->isExtern) out << ".extern " << fn->externalSymbol << "\n";
+        for (const auto& p : project_.ordered) for (const auto& fn : p->functions) {
+            if (!fn->isExtern) continue;
+#if defined(_WIN32)
+            out << ".extern __forx_msvc_external_" << fn->externalSymbol << "\n";
+#else
+            out << ".extern " << fn->externalSymbol << "\n";
+#endif
+        }
         out << ".extern forx_handler_get\n.extern forx_handler_set\n.extern forx_panic_exit\n.extern forx_net_init\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
         out << text_.str();
         out << runtimeAssembly();
@@ -2808,7 +2814,7 @@ private:
                     text_ << "  mov QWORD PTR [rsp+" << (32 + (i - 4) * 8) << "], rax\n";
                 }
             }
-            text_ << "  call " << targetFunction->externalSymbol << "\n";
+            text_ << "  call __forx_msvc_external_" << targetFunction->externalSymbol << "\n";
             if (allocation) {
                 text_ << "  add rsp, " << allocation << "\n";
                 stackDepth_ -= allocation;
