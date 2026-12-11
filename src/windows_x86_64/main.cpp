@@ -2251,7 +2251,12 @@ private:
                     else genExpr(arg);
                     text_ << "  mov QWORD PTR [rsp+" << (i * 8) << "], rax\n";
                 }
-                const std::string targetLabel = target && target->isExtern ? target->externalSymbol : functionLabel(s->expr->resolvedName);
+                const std::string targetLabel = target && target->isExtern
+#if defined(_WIN32)
+                    ? "__forx_msvc_external_" + target->externalSymbol : functionLabel(s->expr->resolvedName);
+#else
+                    ? target->externalSymbol : functionLabel(s->expr->resolvedName);
+#endif
                 text_ << "  lea rdi, [rip+" << targetLabel << "]\n  mov rsi, " << s->expr->args.size() << "\n  mov rdx, rsp\n";
                 emitCall("forx_defer_push");
                 text_ << "  add rsp, " << bytes << "\n";
@@ -2595,7 +2600,11 @@ private:
                 else if (!e->resolvedName.empty()) {
                     auto found = sema_.functions().find(e->resolvedName);
                     const std::string label = found != sema_.functions().end() && found->second->isExtern
+#if defined(_WIN32)
+                        ? "__forx_msvc_external_" + found->second->externalSymbol : functionLabel(e->resolvedName);
+#else
                         ? found->second->externalSymbol : functionLabel(e->resolvedName);
+#endif
                     text_ << "  lea rax, [rip+" << label << "]\n";
                 } else text_ << "  mov rax, QWORD PTR [rbp-" << offsetOf(e->symbol) << "]\n";
                 break;
@@ -4155,6 +4164,8 @@ static std::string windowsAssembly(std::string assembly) {
     replaceAll("mov r11, QWORD PTR fs:__forx_handler_top@tpoff", "call forx_handler_get\n  mov r11, rax");
     replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rdx", "mov rdi, rdx\n  push r11\n  call forx_handler_set\n  pop r11");
     replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rax", "mov rdi, rax\n  call forx_handler_set");
+
+    replaceAll("__forx_msvc_external_", "");
 
     // Windows CRT invokes main using the Microsoft x64 ABI; this thunk forwards
     // into the compiler's System V internal ABI entry point.
