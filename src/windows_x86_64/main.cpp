@@ -2770,6 +2770,46 @@ private:
         auto targetIt = sema_.functions().find(name);
         if (targetIt != sema_.functions().end()) targetFunction = targetIt->second.get();
         if (targetFunction && targetFunction->isExtern) {
+#if defined(_WIN32)
+            // Native Windows C libraries use the Microsoft x64 ABI: the first
+            // four arguments occupy positional registers and every call reserves
+            // 32 bytes of shadow space. Forx-generated functions remain System V.
+            for (const auto& arg : e->args) {
+                genExpr(arg);
+                emitPush("rax");
+            }
+            const size_t extraArgs = e->args.size() > 4 ? e->args.size() - 4 : 0;
+            const int callFrame = static_cast<int>(32 + extraArgs * 8);
+            const int pad = (16 - ((stackDepth_ + callFrame) % 16)) % 16;
+            const int allocation = callFrame + pad;
+            if (allocation) {
+                text_ << "  sub rsp, " << allocation << "\n";
+                stackDepth_ += allocation;
+            }
+            static const char* intRegs[] = {"rcx", "rdx", "r8", "r9"};
+            for (size_t i = 0; i < e->args.size(); ++i) {
+                const size_t sourceOffset = static_cast<size_t>(allocation) + (e->args.size() - 1 - i) * 8;
+                text_ << "  mov rax, QWORD PTR [rsp+" << sourceOffset << "]\n";
+                const bool isFloat = i < targetFunction->params.size() && targetFunction->params[i].type.base == "float64" &&
+                                     !targetFunction->params[i].type.array && targetFunction->params[i].type.pointers == 0;
+                if (i < 4) {
+                    if (isFloat) text_ << "  movq xmm" << i << ", rax\n";
+                    else text_ << "  mov " << intRegs[i] << ", rax\n";
+                } else {
+                    text_ << "  mov QWORD PTR [rsp+" << (32 + (i - 4) * 8) << "], rax\n";
+                }
+            }
+            text_ << "  call " << targetFunction->externalSymbol << "\n";
+            if (allocation) {
+                text_ << "  add rsp, " << allocation << "\n";
+                stackDepth_ -= allocation;
+            }
+            if (!e->args.empty()) {
+                const int argumentBytes = static_cast<int>(e->args.size() * 8);
+                text_ << "  add rsp, " << argumentBytes << "\n";
+                stackDepth_ -= argumentBytes;
+            }
+#else
             // System V ABI: integer-like arguments go to rdi..r9 and float64 arguments to xmm0..xmm7.
             // Floats are held as bit patterns in rax, so they are moved with movq.
             static const char* intRegs[] = {"rdi", "rsi", "rdx", "rcx", "r8", "r9"};
@@ -2788,6 +2828,7 @@ private:
                 else text_ << "  mov " << destinations[i] << ", rax\n";
             }
             emitCall(targetFunction->externalSymbol);
+#endif
             if (targetFunction->returnType.base == "float64") text_ << "  movq rax, xmm0\n";
             return;
         }
