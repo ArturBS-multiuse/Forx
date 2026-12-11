@@ -14,6 +14,7 @@
 #include <string>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
 #include <process.h>
 #include <io.h>
@@ -416,8 +417,8 @@ static int runCompilerProcess(const std::vector<std::string>& args) {
         else setEnvironmentValue("FORX_INTERNAL_COMPILER", nullptr);
         return status;
     } catch (...) {
-        if (hadPreviousValue) ::setenv("FORX_INTERNAL_COMPILER", savedValue.c_str(), 1);
-        else ::unsetenv("FORX_INTERNAL_COMPILER");
+        if (hadPreviousValue) setEnvironmentValue("FORX_INTERNAL_COMPILER", savedValue.c_str());
+        else setEnvironmentValue("FORX_INTERNAL_COMPILER", nullptr);
         throw;
     }
 }
@@ -704,8 +705,12 @@ static int runProjectBuild(const std::string& mode, int argc, char** argv, const
     installModules(root, {}, false, true);
     std::vector<std::string> objects, libraries;
     compileNativeModules(root, objects, libraries);
-    if (!objects.empty()) setenv("FORX_EXTRA_LINK_INPUTS", join(objects, ':').c_str(), 1);
-    if (!libraries.empty()) setenv("FORX_EXTRA_LIBS", join(libraries, ';').c_str(), 1);
+    #if defined(_WIN32)
+    if (!objects.empty()) setEnvironmentValue("FORX_EXTRA_LINK_INPUTS", join(objects, ';').c_str());
+#else
+    if (!objects.empty()) setEnvironmentValue("FORX_EXTRA_LINK_INPUTS", join(objects, ':').c_str());
+#endif
+    if (!libraries.empty()) setEnvironmentValue("FORX_EXTRA_LIBS", join(libraries, ';').c_str());
 
     std::vector<std::string> command = {compilerCommand(argv0), mode, source.string()};
     if (mode == "build") {
