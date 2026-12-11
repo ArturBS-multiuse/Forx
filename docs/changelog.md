@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.01
+
+- Specialize `compare` dispatch for scalar constants and string literals while preserving source-order matching and the `noone` fallback.
+- Emit direct conditional branches for boolean comparison results instead of materializing temporary boolean values.
+- Reduce stack traffic for integer arithmetic with constants and local `+=` / `-=` assignments.
+- Add reproducible A/B benchmarks for Fibonacci, integer loops, the sieve, and multi-arm `compare`.
+- Run baseline-versus-candidate benchmark comparisons in pull-request CI and upload the JSON measurements.
+
 ## 1.2.00
 
 - Add `break` and `continue` for `while` and `for` loops.

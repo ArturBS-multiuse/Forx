@@ -1,6 +1,6 @@
 # Control flow, comparison, and runtime errors
 
-Forx 1.2.00 supports loop transfers, multi-branch comparison, and runtime error handlers.
+Forx 1.2.01 supports loop transfers, optimized multi-branch comparison, and runtime error handlers.
 
 ## break and continue
 
@@ -29,6 +29,8 @@ Both statements require an enclosing loop. They cannot be used at top level or i
 `compare expression { ... }` evaluates its subject once and checks the cases in order. Each ordinary case must have the same type as the subject. The first matching case runs, then control continues after the `compare`; cases do not fall through.
 
 `noone` is an optional fallback label. It runs only when none of the ordinary cases match, and can appear at most once. It is special to `compare`, not a general expression or type.
+
+Integer, boolean, error-code, and nullable scalar cases with constant values are lowered to direct compare-and-branch instructions. String literal cases use direct string comparison. The compiler keeps cases in their original order, evaluates the subject once, and retains a generic path for non-constant case expressions.
 
 ```forx
 import "std";
