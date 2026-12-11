@@ -2,7 +2,7 @@ name: Forx platform regression
 
 on:
   push:
-    branches: [main, "release/**", "fix/**"]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
