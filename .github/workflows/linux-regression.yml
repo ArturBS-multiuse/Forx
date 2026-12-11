@@ -2,7 +2,7 @@ name: Forx platform regression
 
 on:
   push:
-    branches: [main, "release/**", "fix/**"]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -43,6 +43,9 @@ jobs:
           ar rcs "$BINDIR/libforx_container_runtime.a" /tmp/container_runtime.o
           ar rcs "$BINDIR/libforx_net_runtime.a" /tmp/net_runtime.o
 
+      - name: Test runtime source fallback
+        run: sh ./tests/runtime-fallback.sh
+
       - name: Fetch official ForxLibs modules
         run: git clone --depth 1 https://github.com/ArturBS-multiuse/ForxLibs.git /tmp/forx-libs
 
@@ -79,11 +82,12 @@ jobs:
           git worktree add --detach /tmp/forx-baseline "$BASE_SHA"
           if [ -f /tmp/forx-baseline/src/linux_x86_64/main.cpp ]; then
             BASE_SOURCE_DIR=/tmp/forx-baseline/src/linux_x86_64
-            BASE_RUNTIME_DIR=/tmp/forx-baseline/bin/linux_x86_64
           else
             BASE_SOURCE_DIR=/tmp/forx-baseline/src
-            BASE_RUNTIME_DIR=/tmp/forx-baseline/bin
           fi
+          # Keep the baseline binary and its runtime archives in a stable directory
+          # regardless of whether the base revision uses the old or new source tree.
+          BASE_RUNTIME_DIR=/tmp/forx-baseline/bin/linux_x86_64
           mkdir -p "$BASE_RUNTIME_DIR" bin/linux_x86_64
 
           g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror \
