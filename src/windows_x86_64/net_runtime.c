@@ -6,7 +6,6 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <sys/types.h>
-#include "windows_abi.h"
 #ifndef SOCK_CLOEXEC
 #define SOCK_CLOEXEC 0
 #endif
@@ -36,6 +35,11 @@ static char *forx_windows_strcasestr(const char *haystack, const char *needle) {
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/sha.h>
@@ -47,12 +51,8 @@ static char *forx_windows_strcasestr(const char *haystack, const char *needle) {
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
-
 #include <ctype.h>
+#include "windows_abi.h"
 
 static int family_of(int f) { return f == 6 ? AF_INET6 : AF_INET; }
 static int connect_host(const char *host, int port, int family, int type) {
