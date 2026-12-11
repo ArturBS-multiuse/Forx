@@ -3983,6 +3983,18 @@ int main(int argc, char** argv) {
         const fs::path executablePath = currentExecutablePath(argv[0]);
         const fs::path compilerDir = executablePath.parent_path();
         const fs::path runtimeDir = findRuntimeDirectory(compilerDir);
+        const auto runtimeSourcePath = [&](const std::string& filename) {
+            const std::vector<fs::path> candidates = {
+                compilerDir.parent_path() / "src" / filename, // legacy source layout
+                compilerDir.parent_path() / "src" / "linux_x86_64" / filename,
+                compilerDir.parent_path().parent_path() / "src" / "linux_x86_64" / filename
+            };
+            for (const auto& candidate : candidates) {
+                std::error_code ec;
+                if (fs::is_regular_file(candidate, ec) && !ec) return candidate;
+            }
+            throw CompileError("runtime source file not found for fallback compilation: '" + filename + "'");
+        };
         fs::path runtimeLibrary = runtimeDir / "libforx_net_runtime.a";
         fs::path containerRuntimeLibrary = runtimeDir / "libforx_container_runtime.a";
         fs::path fsRuntimeLibrary = runtimeDir / "libforx_fs_runtime.a";
@@ -3994,25 +4006,25 @@ int main(int argc, char** argv) {
             throw CompileError("--static is not available for programs importing net/net-http yet; OpenSSL and resolver runtime require dynamic system libraries");
         if (result.needsFsRuntime && !fs::exists(fsRuntimeLibrary)) {
             fsRuntimeLibrary = tempDir / "fs_runtime.o";
-            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-pthread", "-fPIC", "-c", (compilerDir.parent_path() / "src/fs_runtime.c").string(), "-o", fsRuntimeLibrary.string()});
+            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-pthread", "-fPIC", "-c", runtimeSourcePath("fs_runtime.c").string(), "-o", fsRuntimeLibrary.string()});
             if (runtimeCompile != 0) throw CompileError("filesystem runtime compilation failed");
         }
         if (result.needsNetworkRuntime && !fs::exists(runtimeLibrary)) {
             runtimeLibrary = tempDir / "net_runtime.o";
             temporaryRuntimeObject = true;
-            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-fPIC", "-c", (compilerDir.parent_path() / "src/net_runtime.c").string(), "-o", runtimeLibrary.string()});
+            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-fPIC", "-c", runtimeSourcePath("net_runtime.c").string(), "-o", runtimeLibrary.string()});
             if (runtimeCompile != 0) throw CompileError("network runtime compilation failed");
         }
         if (result.needsContainerRuntime && !fs::exists(containerRuntimeLibrary)) {
             containerRuntimeLibrary = tempDir / "container_runtime.o";
             temporaryContainerRuntime = true;
-            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-pthread", "-fPIC", "-c", (compilerDir.parent_path() / "src/container_runtime.c").string(), "-o", containerRuntimeLibrary.string()});
+            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-pthread", "-fPIC", "-c", runtimeSourcePath("container_runtime.c").string(), "-o", containerRuntimeLibrary.string()});
             if (runtimeCompile != 0) throw CompileError("container runtime compilation failed");
         }
         if (!fs::exists(gcRuntimeLibrary)) {
             gcRuntimeLibrary = tempDir / "gc_runtime.o";
             temporaryGcRuntime = true;
-            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-pthread", "-fPIC", "-c", (compilerDir.parent_path() / "src/gc_runtime.c").string(), "-o", gcRuntimeLibrary.string()});
+            int runtimeCompile = runProcess({"cc", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2", "-pthread", "-fPIC", "-c", runtimeSourcePath("gc_runtime.c").string(), "-o", gcRuntimeLibrary.string()});
             if (runtimeCompile != 0) throw CompileError("garbage collector runtime compilation failed");
         }
         std::vector<std::string> linkArgs = {"cc", "-x", "assembler", "-no-pie"};
