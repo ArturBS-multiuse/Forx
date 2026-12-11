@@ -6,8 +6,8 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/forx-install-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
 STAGE="$WORK/stage"
-[ -f "$ROOT/bin/forx-linux-x86_64" ]
-[ -x "$ROOT/bin/forx-linux-x86_64" ]
+[ -f "$ROOT/bin/linux_x86_64/forx" ]
+[ -x "$ROOT/bin/linux_x86_64/forx" ]
 DESTDIR="$STAGE" sh "$ROOT/install.sh" --no-deps
 FORX="$STAGE/usr/local/bin/forx"
 FRX="$STAGE/usr/local/bin/frx"
