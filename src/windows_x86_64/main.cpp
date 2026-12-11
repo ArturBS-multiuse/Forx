@@ -4089,6 +4089,28 @@ static std::string windowsAssembly(std::string assembly) {
     };
     for (const auto& block : panicBlocks) replaceAll(block.first, block.second);
 
+    // Be tolerant of harmless whitespace changes in the embedded assembly
+    // when replacing the five Linux syscall-only panic paths.
+    const auto replacePanicBody = [&](const std::string& label, const std::string& replacement) {
+        const std::string anchor = label + ":\\n";
+        const size_t begin = assembly.find(anchor);
+        if (begin == std::string::npos) return;
+        const size_t instruction = begin + anchor.size();
+        const size_t end = assembly.find("ud2", instruction);
+        if (end == std::string::npos) return;
+        assembly.replace(instruction, end + 3 - instruction, replacement);
+    };
+    replacePanicBody("__forx_alloc_panic",
+        "  mov eax, 44\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 44\\n  lea rsi, [rip+.Lforx_alloc_message]\\n  mov edx, 9\\n  mov ecx, 73\\n  call forx_panic_exit\\n  ud2");
+    replacePanicBody("__forx_bounds_panic",
+        "  mov eax, 42\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 42\\n  lea rsi, [rip+.Lforx_bounds_message]\\n  mov edx, 9\\n  mov ecx, 72\\n  call forx_panic_exit\\n  ud2");
+    replacePanicBody("__forx_sleep_panic",
+        "  mov eax, 46\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 46\\n  lea rsi, [rip+.Lforx_sleep_message]\\n  mov edx, 9\\n  mov ecx, 74\\n  call forx_panic_exit\\n  ud2");
+    replacePanicBody("__forx_null_panic",
+        "  mov eax, 43\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 43\\n  lea rsi, [rip+.Lforx_null_message]\\n  mov edx, 9\\n  mov ecx, 71\\n  call forx_panic_exit\\n  ud2");
+    replacePanicBody("__forx_arithmetic_panic",
+        "  mov eax, 45\\n  call forx_handler_get\\n  test rax, rax\\n  jne __forx_catch_trap\\n  mov edi, 45\\n  lea rsi, [rip+.Lforx_arithmetic_message]\\n  mov edx, 46\\n  mov ecx, 70\\n  call forx_panic_exit\\n  ud2");
+
     replaceAll("mov r11, QWORD PTR fs:__forx_handler_top@tpoff", "call forx_handler_get\\n  mov r11, rax");
     replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rdx", "mov rdi, rdx\\n  push r11\\n  call forx_handler_set\\n  pop r11");
     replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rax", "mov rdi, rax\\n  call forx_handler_set");
