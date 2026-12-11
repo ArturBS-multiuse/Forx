@@ -43,6 +43,9 @@ jobs:
           ar rcs "$BINDIR/libforx_container_runtime.a" /tmp/container_runtime.o
           ar rcs "$BINDIR/libforx_net_runtime.a" /tmp/net_runtime.o
 
+      - name: Test runtime source fallback
+        run: sh ./tests/runtime-fallback.sh
+
       - name: Fetch official ForxLibs modules
         run: git clone --depth 1 https://github.com/ArturBS-multiuse/ForxLibs.git /tmp/forx-libs
 
