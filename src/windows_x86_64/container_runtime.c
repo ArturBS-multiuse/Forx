@@ -39,7 +39,7 @@ typedef struct ForxTask {
     int cancel_requested;
     int joined;
     uint64_t result;
-    void (*callback)(void);
+    void (FORX_SYSV *callback)(void);
     int callback_registered;
     pthread_mutex_t mutex;
     pthread_cond_t condition;
@@ -104,7 +104,7 @@ static void *worker_main(void *unused) {
 
         pthread_mutex_lock(&task->mutex);
         task->result = result;
-        void (*callback)(void) = task->callback;
+        void (FORX_SYSV *callback)(void) = task->callback;
         task->callback = NULL;
         task->state = callback ? TASK_COMPLETING : TASK_FINISHED;
         if (!callback) pthread_cond_broadcast(&task->condition);
@@ -204,7 +204,7 @@ int forx_container_finish(void *handle, void *callback_ptr) {
     ForxTask *task = (ForxTask *)handle;
     ForxCallbackPointer callback_union;
     callback_union.opaque = callback_ptr;
-    void (*callback)(void) = callback_union.callback;
+    void (FORX_SYSV *callback)(void) = callback_union.callback;
     if (!task || !callback) return -1;
     int call_now = 0;
     pthread_mutex_lock(&task->mutex);
