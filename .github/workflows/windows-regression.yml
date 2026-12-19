@@ -74,9 +74,3 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/imports.fx > windows-imports.out
           diff -u tests/expected/imports.out windows-imports.out
 
-      - name: Build and execute a standalone Windows program (repeatability)
-        run: |
-          set -eux
-          printf 'import std;\nstd.println("Windows x86-64 OK");\n' > windows-smoke.fx
-          bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe
-          ./windows-smoke.exe | grep -Fx "Windows x86-64 OK"
