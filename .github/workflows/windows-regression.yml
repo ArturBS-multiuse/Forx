@@ -1,0 +1,92 @@
+name: Forx Windows x86-64 regression
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+jobs:
+  build-and-test-windows-x86-64:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install UCRT64 compiler and runtime dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            make
+            diffutils
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-winpthreads
+            mingw-w64-ucrt-x86_64-openssl
+
+      - name: Build native Windows x86-64 compiler
+        run: |
+          set -eux
+          mkdir -p bin/windows_x86_64
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -static -static-libgcc -static-libstdc++ src/windows_x86_64/main.cpp src/windows_x86_64/project_manager.cpp -o bin/windows_x86_64/forx.exe
+
+      - name: Build native Windows runtime archives
+        run: |
+          set -eux
+          cd bin/windows_x86_64
+          gcc -std=c11 -O2 -pthread -c ../../src/windows_x86_64/gc_runtime.c -o gc_runtime.o
+          gcc -std=c11 -O2 -pthread -c ../../src/windows_x86_64/fs_runtime.c -o fs_runtime.o
+          gcc -std=c11 -O2 -pthread -c ../../src/windows_x86_64/container_runtime.c -o container_runtime.o
+          gcc -std=c11 -O2 -pthread -c ../../src/windows_x86_64/net_runtime.c -o net_runtime.o
+          gcc -std=c11 -O2 -c ../../src/windows_x86_64/windows_runtime_compat.c -o windows_runtime_compat.o
+          ar rcs libforx_gc_runtime.a gc_runtime.o
+          ar rcs libforx_fs_runtime.a fs_runtime.o
+          ar rcs libforx_container_runtime.a container_runtime.o
+          ar rcs libforx_net_runtime.a net_runtime.o
+          ar rcs libforx_windows_compat.a windows_runtime_compat.o
+
+      - name: Verify PE/COFF compiler executable
+        run: |
+          set -eux
+          objdump -f bin/windows_x86_64/forx.exe
+          bin/windows_x86_64/forx.exe --version
+          if objdump -p bin/windows_x86_64/forx.exe | grep -Ei 'libgcc|libstdc\\+\\+|libwinpthread'; then
+            echo "Compiler has a MinGW runtime DLL dependency." >&2
+            exit 1
+          fi
+
+      - name: Check imported Forx source on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe check tests/imports.fx
+
+      - name: Build and execute a standalone Windows program
+        run: |
+          set -eux
+          printf 'import std;\nstd.println("Windows x86-64 OK");\n' > windows-smoke.fx
+          bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe
+          objdump -f windows-smoke.exe
+          if objdump -p windows-smoke.exe | grep -Ei 'libgcc|libstdc\+\+|libwinpthread|libssl|libcrypto'; then
+            echo "Generated program has a MinGW/OpenSSL DLL dependency." >&2
+            exit 1
+          fi
+          ./windows-smoke.exe | grep -Fx "Windows x86-64 OK"
+
+      - name: Compile and run Forx import regression on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe run tests/imports.fx > windows-imports.out
+          diff -u tests/expected/imports.out windows-imports.out
+
+      - name: Test per-user Windows installation and uninstallation
+        run: |
+          set -eux
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./install.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
+          powershell.exe -NoProfile -Command "& '\$env:RUNNER_TEMP\\Forx-Install-Test\\forx.exe' --version; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./uninstall.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
+          powershell.exe -NoProfile -Command "if (Test-Path -LiteralPath '\$env:RUNNER_TEMP\\Forx-Install-Test') { exit 1 }"
