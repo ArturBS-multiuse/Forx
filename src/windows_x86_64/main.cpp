@@ -4368,6 +4368,12 @@ static std::string windowsAssembly(std::string assembly) {
         }
     }
 
+    // Variadic CRT references are emitted neither by the Windows std-call
+    // codegen nor by the removed variadic assembly helpers.
+    replaceAll(".extern printf\n", "");
+    replaceAll(".extern scanf\n", "");
+    replaceAll(".extern snprintf\n");
+
     // stdin is exposed by a small accessor rather than an ELF data relocation.
     replaceAll(".extern forx_sysv_stdin", "");
     replaceAll(".extern stdin", ".extern forx_sysv_stdin");
