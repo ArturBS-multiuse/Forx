@@ -87,6 +87,6 @@ jobs:
         run: |
           set -eux
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./install.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
-          powershell.exe -NoProfile -Command "& '$env:RUNNER_TEMP\\Forx-Install-Test\\forx.exe' --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+          powershell.exe -NoProfile -Command "& '\$env:RUNNER_TEMP\\Forx-Install-Test\\forx.exe' --version; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }"
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./uninstall.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
-          powershell.exe -NoProfile -Command "if (Test-Path -LiteralPath '$env:RUNNER_TEMP\\Forx-Install-Test') { exit 1 }"
+          powershell.exe -NoProfile -Command "if (Test-Path -LiteralPath '\$env:RUNNER_TEMP\\Forx-Install-Test') { exit 1 }"
