@@ -62,6 +62,17 @@ for src in "$ROOT"/tests/negative/*.fx; do
   fi
 done
 
+# Import syntax: quoted paths, unquoted module names, selective imports,
+# namespace/function aliases, and extern declarations linked to a Forx module.
+imports_actual=$(mktemp)
+if "$FORX" run "$ROOT/tests/imports.fx" > "$imports_actual" 2>/dev/null && \
+   cmp -s "$imports_actual" "$ROOT/tests/expected/imports.out"; then
+  note_pass
+else
+  note_fail "module import syntax and extern source binding"
+fi
+rm -f "$imports_actual"
+
 # A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
 layout_work=$(mktemp -d)
 if "$FORX" build "$ROOT/tests/reservation-layout.fx" -o "$layout_work/layout" --emit-asm >/dev/null 2>&1; then
