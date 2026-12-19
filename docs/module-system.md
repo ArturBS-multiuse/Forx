@@ -1,32 +1,91 @@
 # Module system
 
-## Importing
+## Import syntax
+
+A module can be imported by its quoted path (legacy syntax) or by an unquoted module name:
 
 ```forx
-import "std";        // builtin: printing and console input
-import "array";      // builtin: dynamic integer arrays
-import "fs";         // builtin: files
-import "container";  // builtin: worker-pool containers
-import "net";        // builtin: sockets (also net/tls, net/http, net/websocket)
-import "math";       // library: install with frx (see libraries/math.md)
-import "os";         // library: install with frx (see libraries/os.md)
-import "curl";       // library: install with frx (see libraries/curl.md)
-import "mymodule";   // your own module file or directory
+import "std";          // legacy quoted syntax
+import std;             // builtin module
+import os;              // installed ForxLibs module
+import curl as c;       // module namespace alias
+import fib.fx;          // explicit local source file
+import "lib/fib.frx";   // explicit quoted source path
 ```
 
-Calls are qualified with the module name: `std.println`, `math.sqrt`, `os.getenv`, `curl.get`.
+A normal module import exposes functions through its module namespace. A namespace alias changes only the local prefix:
 
-`math`, `os`, and `curl` are not builtin. Importing them without installing them produces `E020`.
+```forx
+import curl as c;
+c.get("https://example.com");
+```
+
+A single module can also expose selected functions directly with `from ... import`:
+
+```forx
+from os import shell, time;
+from os import shell as sh, time as t;
+from os import shell as sh;
+sh("echo hello");
+t();
+```
+
+Each selected function is imported into the current source under its original name or its alias. The module remains available by its original namespace as well.
+
+Both `.fx` and `.frx` are supported source-file extensions. The compiler also retains the legacy `.fg` extension. Quoted imports such as `import "module/function"` remain supported for backwards compatibility.
+
+Import declarations may end with a semicolon. The semicolon may be omitted when the next declaration starts on a new line.
+
+## Source functions and extern declarations
+
+Functions defined in an imported Forx source file are available through that module's namespace. An `extern func` declaration in the importing source can bind to a matching function implementation in an imported source module:
+
+```forx
+// fib.fx
+func fib(n int) int {
+    if (n <= 1) {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+```
+
+```forx
+// main.fx
+import fib.fx;
+
+extern func fib(n int) int;
+
+std.println(fib(10));
+```
+
+The compiler binds the declaration to an imported Forx function with the same name and compatible signature. If no matching source implementation is imported, `extern func` retains its native C FFI meaning described below.
+
+## Builtin modules
+
+```forx
+import std;       // printing and console input
+import array;     // dynamic arrays
+import fs;        // filesystem
+import container; // worker-pool containers
+import net;       // sockets (also net/tls, net/http, net/websocket)
+```
+
+Builtin module namespaces can also be aliased, for example `import std as console;` or `import net as network;`.
 
 ## Where modules are found
 
-For `import "name"`, the compiler searches, in order:
+For `import "name"` or `import name`, the compiler searches, in order:
 
-1. `name.fx` (or `.frx`, `.fg`) next to the importing file.
-2. `name/main.fx` next to the importing file.
-3. `name/main.fx` under each search path: `fxm/` in the project, the Modules Location, and any directories listed in `FX_MODULES` (separated by `:`).
+1. An explicit source path such as `name.fx` or `lib/name.frx`, relative to the importing file.
+2. `name.fx`, `name.frx`, or legacy `name.fg` next to the importing file.
+3. `name/main.fx` (or `.frx`, `.fg`) next to the importing file.
+4. `fxm/name/main.fx` in the project.
+5. `name/main.fx` and `name.fx` under the configured Modules Location and any directories listed in `FX_MODULES`.
 
-`import "name/symbol"` imports one function from a module when the whole module is not imported.
+`import "name/function"` is the legacy shorthand for importing one function. New code should prefer `from name import function`.
+
+On Unix-like systems, entries in `FX_MODULES` are separated by `:`. On Windows, they are separated by `;`.
 
 ## Modules Location and ForxLibs
 
@@ -62,7 +121,7 @@ A web Modules Location serves packages as `{base}/{name}/{version}.zip`. Each de
 
 A dependency value may be `{}`, `{ "version": ... }`, or `{ "url": ..., "sha256": ... }` for a remote package.
 
-## Native code and extern functions
+## Native C functions
 
 A module can call C code through `extern` declarations. The declaration gives the Forx signature; the C function has the name `forx_<module>_<name>`:
 
@@ -77,7 +136,7 @@ extern func sqrt(x float64) float64;
 double forx_cmath_sqrt(double x) { return sqrt(x); }
 ```
 
-Every `extern` needs an explicit return type; use `void` for none.
+Every native C `extern` needs an explicit return type; use `void` for none.
 
 Supported types across the boundary:
 
