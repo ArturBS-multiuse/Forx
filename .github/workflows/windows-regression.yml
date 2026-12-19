@@ -25,7 +25,7 @@ jobs:
             make
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-binutils
-            mingw-w64-ucrt-x86_64-pthreads
+            mingw-w64-ucrt-x86_64-winpthreads
             mingw-w64-ucrt-x86_64-openssl
 
       - name: Build native Windows x86-64 compiler
