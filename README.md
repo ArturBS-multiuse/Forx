@@ -122,12 +122,22 @@ forx init hello && cd hello
 `main.fx`:
 
 ```forx
-import "std";
-import "math";
+import std;
+import math as m;
 
 std.println("Hello from Forx!");
-std.println(math.sqrt(81.0));
+std.println(m.sqrt(81.0));
 ```
+
+Imports also support selected functions and aliases:
+
+```forx
+from os import shell as sh, time as t;
+sh("echo hello");
+t();
+```
+
+Legacy quoted imports remain valid. Local source files can be imported directly with `import fib.fx;` or `import "fib.frx";`. A root file may declare `extern func fib(n int) int;` and bind that declaration to a matching `func fib` implementation in an imported Forx source module. Native C extern declarations remain supported when no matching Forx implementation is imported.
 
 Add the library to `moma`, then:
 
