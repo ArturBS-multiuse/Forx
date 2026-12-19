@@ -1,3 +1,4 @@
+import std
 import os
 import os as o
 from os import shell, time as t
