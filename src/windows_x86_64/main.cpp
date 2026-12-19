@@ -2158,6 +2158,9 @@ public:
 #endif
         }
         out << ".extern forx_handler_get\n.extern forx_handler_set\n.extern forx_panic_exit\n.extern forx_net_init\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
+#if defined(_WIN32)
+        out << ".extern forx_sysv_print_string\n.extern forx_sysv_print_f64\n.extern forx_sysv_print_bool\n.extern forx_sysv_print_error\n.extern forx_sysv_print_i64\n.extern forx_sysv_print_newline\n.extern forx_sysv_scan_i64\n.extern forx_sysv_scan_f64\n.extern __forx_any_print\n";
+#endif
         out << text_.str();
         out << runtimeAssembly();
         out << ".section .note.GNU-stack,\"\",@progbits\n";
@@ -3186,19 +3189,47 @@ private:
     void genStdCall(const std::string& method, const ExprPtr& e) {
         if (method == "print" || method == "printf" || method == "println" || method == "log") {
             const Type& t = e->args[0]->type;
+            const int newline = (method == "println" || method == "log") ? 1 : 0;
+#if defined(_WIN32)
+            // Never forward a SysV va_list into the Microsoft/UCRT variadic ABI.
+            // Use fixed-signature bridges for each supported output type instead.
             if (t.base == "any") {
                 genExpr(e->args[0]);
-                text_ << "  mov rdi, rax\n  mov esi, " << ((method == "println" || method == "log") ? 1 : 0) << "\n";
+                text_ << "  mov rdi, rax\n  mov esi, " << newline << "\n";
+                emitCall("__forx_any_print");
+                return;
+            }
+            genExpr(e->args[0]);
+            if (t.base == "string") {
+                text_ << "  mov rdi, rax\n  mov esi, " << newline << "\n";
+                emitCall("forx_sysv_print_string");
+            } else if (t.base == "float64") {
+                text_ << "  movq xmm0, rax\n  mov edi, " << newline << "\n";
+                emitCall("forx_sysv_print_f64");
+            } else if (t.base == "bool") {
+                text_ << "  mov rdi, rax\n  mov esi, " << newline << "\n";
+                emitCall("forx_sysv_print_bool");
+            } else if (t.base == "error") {
+                text_ << "  mov rdi, rax\n  mov esi, " << newline << "\n";
+                emitCall("forx_sysv_print_error");
+            } else {
+                text_ << "  mov rdi, rax\n  mov esi, " << newline << "\n";
+                emitCall("forx_sysv_print_i64");
+            }
+#else
+            if (t.base == "any") {
+                genExpr(e->args[0]);
+                text_ << "  mov rdi, rax\n  mov esi, " << newline << "\n";
                 emitCall("__forx_any_print");
                 return;
             }
             genExpr(e->args[0]);
             std::string fmt;
-            if (t.base == "string") fmt = method == "println" || method == "log" ? "%s\n" : "%s";
-            else if (t.base == "float64") fmt = method == "println" || method == "log" ? "%g\n" : "%g";
-            else if (t.base == "bool") fmt = method == "println" || method == "log" ? "%s\n" : "%s";
-            else if (t.base == "error") fmt = method == "println" || method == "log" ? "E%03ld\n" : "E%03ld";
-            else fmt = method == "println" || method == "log" ? "%ld\n" : "%ld";
+            if (t.base == "string") fmt = newline ? "%s\n" : "%s";
+            else if (t.base == "float64") fmt = newline ? "%g\n" : "%g";
+            else if (t.base == "bool") fmt = newline ? "%s\n" : "%s";
+            else if (t.base == "error") fmt = newline ? "E%03ld\n" : "E%03ld";
+            else fmt = newline ? "%ld\n" : "%ld";
             if (t.base == "bool") {
                 std::string trueLabel = stringLabel("true");
                 std::string falseLabel = stringLabel("false");
@@ -3213,10 +3244,15 @@ private:
                 text_ << "  mov rsi, rax\n  lea rdi, [rip+" << fmtLabel << "]\n  xor eax, eax\n";
             }
             emitCall("printf@PLT");
+#endif
         } else if (method == "breakline") {
+#if defined(_WIN32)
+            emitCall("forx_sysv_print_newline");
+#else
             std::string fmtLabel = stringLabel("\n");
             text_ << "  lea rdi, [rip+" << fmtLabel << "]\n  xor eax, eax\n";
             emitCall("printf@PLT");
+#endif
         } else if (method == "cursor" || method == "cursormax") {
             text_ << "  xor eax, eax\n";
         } else if (method == "setcursor") {
@@ -3224,15 +3260,25 @@ private:
             text_ << "  xor eax, eax\n";
         } else if (method == "scanint") {
             if (!e->args.empty()) { genExpr(e->args[0]); }
+#if defined(_WIN32)
+            text_ << "  lea rdi, [rip+__fg_scan_i64]\n";
+            emitCall("forx_sysv_scan_i64");
+#else
             std::string fmt = stringLabel("%ld");
             text_ << "  lea rdi, [rip+" << fmt << "]\n  lea rsi, [rip+__fg_scan_i64]\n  xor eax, eax\n";
             emitCall("scanf@PLT");
+#endif
             text_ << "  mov rax, QWORD PTR [rip+__fg_scan_i64]\n";
         } else if (method == "scanfloat") {
             if (!e->args.empty()) genExpr(e->args[0]);
+#if defined(_WIN32)
+            text_ << "  lea rdi, [rip+__fg_scan_f64]\n";
+            emitCall("forx_sysv_scan_f64");
+#else
             std::string fmt = stringLabel("%lf");
             text_ << "  lea rdi, [rip+" << fmt << "]\n  lea rsi, [rip+__fg_scan_f64]\n  xor eax, eax\n";
             emitCall("scanf@PLT");
+#endif
             text_ << "  mov rax, QWORD PTR [rip+__fg_scan_f64]\n";
         } else if (method == "scanstr" || method == "scanstring") {
             if (!e->args.empty()) genExpr(e->args[0]);
@@ -4169,6 +4215,21 @@ static fs::path findRuntimeDirectory(const fs::path& executableDirectory) {
 
 #if defined(_WIN32)
 static std::string windowsAssembly(std::string assembly) {
+    const auto eraseFunction = [&](const std::string& name) {
+        const std::string declaration = ".type " + name + ", @function\n" + name + ":\n";
+        const size_t begin = assembly.find(declaration);
+        if (begin == std::string::npos) return;
+        const std::string sizeDirective = ".size " + name + ", .-" + name;
+        const size_t sizeAt = assembly.find(sizeDirective, begin + declaration.size());
+        if (sizeAt == std::string::npos) return;
+        size_t end = assembly.find('\n', sizeAt);
+        if (end == std::string::npos) end = assembly.size();
+        else ++end;
+        assembly.erase(begin, end - begin);
+    };
+    eraseFunction("__forx_any_print");
+    eraseFunction("__forx_http_respond");
+
     auto replaceAll = [&](const std::string& from, const std::string& to) {
         size_t pos = 0;
         while ((pos = assembly.find(from, pos)) != std::string::npos) {
