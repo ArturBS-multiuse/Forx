@@ -73,21 +73,72 @@ extern int64_t forx_http_respond_full(int, int, const char *);
 extern int64_t forx_http_dispatch(int, const char *, const char *);
 extern int64_t forx_http_use_header(const char *, const char *);
 
-/* System V bridge to the Windows CRT. */
-FORX_SYSV int forx_sysv_printf(const char *format, ...) {
-    va_list args; va_start(args, format);
-    int result = vprintf(format, args);
-    va_end(args); return result;
+/*
+ * Fixed-signature System V entry points for console I/O. The SysV ABI and the
+ * Microsoft x64 ABI use different varargs register-save layouts, so a va_list
+ * must never cross this boundary. Variadic UCRT calls happen only inside these
+ * ordinary Microsoft-ABI C function bodies.
+ */
+FORX_SYSV int forx_sysv_print_string(const char *value, int newline) {
+    if (!value) value = "null";
+    const int result = fputs(value, stdout);
+    if (newline && putchar('\\n') == EOF) return EOF;
+    return result;
 }
-FORX_SYSV int forx_sysv_scanf(const char *format, ...) {
-    va_list args; va_start(args, format);
-    int result = vscanf(format, args);
-    va_end(args); return result;
+FORX_SYSV int forx_sysv_print_i64(long long value, int newline) {
+    return newline ? printf("%lld\\n", value) : printf("%lld", value);
 }
-FORX_SYSV int forx_sysv_snprintf(char *buffer, size_t size, const char *format, ...) {
-    va_list args; va_start(args, format);
-    int result = vsnprintf(buffer, size, format, args);
-    va_end(args); return result;
+FORX_SYSV int forx_sysv_print_f64(double value, int newline) {
+    return newline ? printf("%g\\n", value) : printf("%g", value);
+}
+FORX_SYSV int forx_sysv_print_bool(uint64_t value, int newline) {
+    return forx_sysv_print_string(value ? "true" : "false", newline);
+}
+FORX_SYSV int forx_sysv_print_error(long long value, int newline) {
+    return newline ? printf("E%03lld\\n", value) : printf("E%03lld", value);
+}
+FORX_SYSV int forx_sysv_print_pointer(uint64_t value, int newline) {
+    return newline ? printf("0x%llx\\n", (unsigned long long)value)
+                   : printf("0x%llx", (unsigned long long)value);
+}
+FORX_SYSV int forx_sysv_print_newline(void) { return putchar('\\n'); }
+FORX_SYSV int forx_sysv_scan_i64(int64_t *output) {
+    if (!output) return EOF;
+    long long value = 0;
+    const int result = scanf("%lld", &value);
+    if (result == 1) *output = (int64_t)value;
+    return result;
+}
+FORX_SYSV int forx_sysv_scan_f64(double *output) {
+    return output ? scanf("%lf", output) : EOF;
+}
+
+/* The previous assembly implementation used variadic printf calls. This
+ * fixed-signature replacement supports the same boxed value tags. */
+typedef struct ForxWindowsAny {
+    uint64_t type;
+    uint64_t value;
+} ForxWindowsAny;
+
+FORX_SYSV int __forx_any_print(const ForxWindowsAny *boxed, int newline) {
+    if (!boxed) return forx_sysv_print_string("null", newline);
+    switch (boxed->type) {
+        case 1:
+            return forx_sysv_print_i64((long long)(int64_t)boxed->value, newline);
+        case 2: {
+            double value = 0.0;
+            memcpy(&value, &boxed->value, sizeof(value));
+            return forx_sysv_print_f64(value, newline);
+        }
+        case 3:
+            return forx_sysv_print_bool(boxed->value, newline);
+        case 4:
+            return forx_sysv_print_string((const char *)(uintptr_t)boxed->value, newline);
+        case 8:
+            return forx_sysv_print_error((long long)(int64_t)boxed->value, newline);
+        default:
+            return forx_sysv_print_pointer(boxed->value, newline);
+    }
 }
 FORX_SYSV char *forx_sysv_fgets(char *buffer, int size, FILE *stream) { return fgets(buffer, size, stream); }
 FORX_SYSV FILE *forx_sysv_stdin(void) { return stdin; }
