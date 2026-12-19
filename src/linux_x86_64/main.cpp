@@ -948,6 +948,7 @@ struct LoadedProject {
     std::unordered_map<std::string, std::unordered_set<std::string>> selectiveImports;
     std::unordered_set<std::string> fullImports;
     std::unordered_map<std::string, std::string> symbolAliases;
+    std::unordered_map<std::string, std::string> namespaceAliases;
     bool stdImported = false;
     std::unordered_set<std::string> stdFunctions;
     bool arrayImported = false;
@@ -965,7 +966,11 @@ public:
         if (const char *configured = std::getenv("FX_MODULES")) {
             std::stringstream paths(configured);
             std::string item;
+#if defined(_WIN32)
+            while (std::getline(paths, item, ';')) if (!item.empty()) moduleSearchPaths_.push_back(fs::path(item));
+#else
             while (std::getline(paths, item, ':')) if (!item.empty()) moduleSearchPaths_.push_back(fs::path(item));
+#endif
         }
         project_.root = loadFile(fs::absolute(rootPath), "", true);
         return project_;
@@ -993,89 +998,199 @@ private:
         visiting_.insert(key);
 
         for (const auto& imp : program->imports) {
+            const auto addFunctionImports = [&](const std::string& moduleName) {
+                for (const auto& item : imp.names) {
+                    const std::string localName = item.alias.empty() ? item.name : item.alias;
+                    project_.symbolAliases[localName] = moduleName + "." + item.name;
+                    project_.selectiveImports[moduleName].insert(item.name);
+                }
+            };
+
+            // Builtin modules are resolved by the compiler and native runtime,
+            // but participate in the same alias and from-import syntax.
             if (imp.path == "fs" || imp.path.rfind("fs/", 0) == 0) {
                 project_.fsImported = true;
-                if (!imp.alias.empty()) {
-                    if (imp.path == "fs") throw CompileError("filesystem module namespace aliases are not supported", imp.line, imp.column);
+                if (imp.path == "fs") {
+                    if (imp.fromImport) {
+                        for (const auto& item : imp.names) {
+                            if (item.name != "open")
+                                throw CompileError("only fs.open can be imported from the filesystem module", imp.line, imp.column);
+                            project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = "fs.open";
+                        }
+                    } else if (!imp.alias.empty()) {
+                        project_.namespaceAliases[imp.alias] = "fs";
+                    }
+                } else if (!imp.alias.empty()) {
                     const std::string method = imp.path.substr(3);
                     if (method != "open") throw CompileError("only fs/open can be imported as a function alias", imp.line, imp.column);
                     project_.symbolAliases[imp.alias] = "fs.open";
                 }
                 continue;
             }
-            if (imp.path == "std") {
+            if (imp.path == "std" || imp.path.rfind("std/", 0) == 0) {
                 project_.stdImported = true;
-                project_.stdFunctions.insert({"print", "println", "printf", "breakline", "cursor", "setcursor", "cursormax", "scanint", "scanfloat", "scanstr", "scanstring", "log"});
-                continue;
-            }
-            if (imp.path.rfind("std/", 0) == 0) {
-                project_.stdImported = true;
-                project_.stdFunctions.insert(imp.path.substr(4));
+                if (imp.path == "std") {
+                    if (imp.fromImport) {
+                        for (const auto& item : imp.names) {
+                            project_.stdFunctions.insert(item.name);
+                            project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = "std." + item.name;
+                        }
+                    } else {
+                        project_.stdFunctions.insert({"print", "println", "printf", "breakline", "cursor", "setcursor", "cursormax", "scanint", "scanfloat", "scanstr", "scanstring", "log"});
+                        if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = "std";
+                    }
+                } else {
+                    const std::string function = imp.path.substr(4);
+                    project_.stdFunctions.insert(function);
+                    if (!imp.alias.empty()) project_.symbolAliases[imp.alias] = "std." + function;
+                }
                 continue;
             }
             if (imp.path == "array" || imp.path.rfind("array/", 0) == 0) {
                 project_.arrayImported = true;
+                if (imp.path == "array") {
+                    if (imp.fromImport) {
+                        for (const auto& item : imp.names)
+                            project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = "array." + item.name;
+                    } else if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = "array";
+                } else if (!imp.alias.empty()) {
+                    const std::string function = imp.path.substr(6);
+                    project_.symbolAliases[imp.alias] = "array." + function;
+                }
                 continue;
             }
             if (imp.path == "container") {
                 project_.containerImported = true;
+                if (imp.fromImport) addFunctionImports("container");
+                else if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = "container";
                 continue;
             }
-            if (imp.path == "net" || imp.path == "net/tls") { project_.netImported = true; continue; }
+            if (imp.path == "net" || imp.path == "net/tls") {
+                project_.netImported = true;
+                if (imp.path == "net") {
+                    if (imp.fromImport) {
+                        for (const auto& item : imp.names)
+                            project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = "net." + item.name;
+                    } else if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = "net";
+                } else if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = "tls";
+                continue;
+            }
             if (imp.path == "net/http" || imp.path == "http" || imp.path == "net/websocket") {
-                project_.netImported = true; project_.httpImported = true; continue;
+                project_.netImported = true;
+                project_.httpImported = true;
+                if (!imp.alias.empty())
+                    project_.namespaceAliases[imp.alias] = imp.path == "net/websocket" ? "websocket" : "http";
+                if (imp.fromImport) {
+                    const std::string prefix = imp.path == "net/websocket" ? "websocket" : "http";
+                    for (const auto& item : imp.names)
+                        project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = prefix + "." + item.name;
+                }
+                continue;
             }
 
             std::string modulePath = imp.path;
             std::string selective;
-            const fs::path direct = path.parent_path() / (modulePath + ".fx");
-            const fs::path directFrx = path.parent_path() / (modulePath + ".frx");
-            if (!fs::exists(direct) && !fs::exists(directFrx)) {
+            const fs::path requestedPath(modulePath);
+            const std::string extension = requestedPath.extension().string();
+            const bool explicitSourceFile = extension == ".fx" || extension == ".frx" || extension == ".fg";
+
+            // Preserve the legacy "module/function" shorthand while allowing
+            // explicit source paths such as import fib.fx and import "lib/fib.frx".
+            if (!imp.fromImport && !explicitSourceFile) {
                 const auto slash = modulePath.find('/');
                 if (slash != std::string::npos) {
-                    selective = modulePath.substr(slash + 1);
-                    modulePath = modulePath.substr(0, slash);
+                    const std::string possibleModule = modulePath.substr(0, slash);
+                    const fs::path moduleFx = path.parent_path() / (possibleModule + ".fx");
+                    const fs::path moduleFrx = path.parent_path() / (possibleModule + ".frx");
+                    if (!fs::exists(moduleFx) && !fs::exists(moduleFrx)) {
+                        selective = modulePath.substr(slash + 1);
+                        modulePath = possibleModule;
+                    }
                 }
             }
-            fs::path candidate = path.parent_path() / (modulePath + ".fx");
-            if (!fs::exists(candidate)) candidate = path.parent_path() / (modulePath + ".frx");
-            // Legacy .fg module resolution remains available for existing projects.
-            if (!fs::exists(candidate)) candidate = path.parent_path() / (modulePath + ".fg");
-            if (!fs::exists(candidate)) candidate = path.parent_path() / modulePath / "main.fx";
-            if (!fs::exists(candidate)) candidate = path.parent_path() / modulePath / "main.frx";
-            if (!fs::exists(candidate)) candidate = path.parent_path() / modulePath / "main.fg";
-            if (!fs::exists(candidate)) {
-                const fs::path projectModuleDir = projectRoot_ / "fxm" / modulePath;
-                for (const char *file : {"main.fx", "main.frx", "main.fg"}) {
-                    fs::path probe = projectModuleDir / file;
-                    if (fs::exists(probe)) { candidate = probe; break; }
-                }
-            }
-            if (!fs::exists(candidate)) {
-                for (const auto& modulesRoot : moduleSearchPaths_) {
-                    const fs::path moduleDir = modulesRoot / modulePath;
+
+            fs::path candidate;
+            if (explicitSourceFile) {
+                candidate = requestedPath.is_absolute() ? requestedPath : path.parent_path() / requestedPath;
+            } else {
+                candidate = path.parent_path() / (modulePath + ".fx");
+                if (!fs::exists(candidate)) candidate = path.parent_path() / (modulePath + ".frx");
+                // Legacy .fg module resolution remains available for existing projects.
+                if (!fs::exists(candidate)) candidate = path.parent_path() / (modulePath + ".fg");
+                if (!fs::exists(candidate)) candidate = path.parent_path() / modulePath / "main.fx";
+                if (!fs::exists(candidate)) candidate = path.parent_path() / modulePath / "main.frx";
+                if (!fs::exists(candidate)) candidate = path.parent_path() / modulePath / "main.fg";
+                if (!fs::exists(candidate)) {
+                    const fs::path projectModuleDir = projectRoot_ / "fxm" / modulePath;
                     for (const char *file : {"main.fx", "main.frx", "main.fg"}) {
-                        fs::path probe = moduleDir / file;
+                        fs::path probe = projectModuleDir / file;
                         if (fs::exists(probe)) { candidate = probe; break; }
                     }
-                    if (fs::exists(candidate)) break;
-                    for (const char *ext : {".fx", ".frx", ".fg"}) {
-                        fs::path probe = modulesRoot / (modulePath + ext);
-                        if (fs::exists(probe)) { candidate = probe; break; }
+                }
+                if (!fs::exists(candidate)) {
+                    for (const auto& modulesRoot : moduleSearchPaths_) {
+                        const fs::path moduleDir = modulesRoot / modulePath;
+                        for (const char *file : {"main.fx", "main.frx", "main.fg"}) {
+                            fs::path probe = moduleDir / file;
+                            if (fs::exists(probe)) { candidate = probe; break; }
+                        }
+                        if (fs::exists(candidate)) break;
+                        for (const char *ext : {".fx", ".frx", ".fg"}) {
+                            fs::path probe = modulesRoot / (modulePath + ext);
+                            if (fs::exists(probe)) { candidate = probe; break; }
+                        }
+                        if (fs::exists(candidate)) break;
                     }
-                    if (fs::exists(candidate)) break;
                 }
             }
             if (!fs::exists(candidate)) {
                 throw CompileError("module '" + imp.path + "' was not found (expected '" + candidate.string() + "')", imp.line, imp.column);
             }
-            std::string moduleName = fs::path(modulePath).filename().string();
+
+            const std::string moduleName = explicitSourceFile
+                ? requestedPath.stem().string()
+                : fs::path(modulePath).filename().string();
             loadFile(candidate, moduleName, false);
-            if (!selective.empty()) project_.selectiveImports[moduleName].insert(selective);
-            else project_.fullImports.insert(moduleName);
-            if (!imp.alias.empty()) {
-                if (selective.empty()) throw CompileError("an import alias requires a selected function, for example import \"module/function\" as fn", imp.line, imp.column);
-                project_.symbolAliases[imp.alias] = moduleName + "." + selective;
+
+            if (imp.fromImport) {
+                addFunctionImports(moduleName);
+            } else if (!selective.empty()) {
+                project_.selectiveImports[moduleName].insert(selective);
+                project_.symbolAliases[imp.alias.empty() ? selective : imp.alias] = moduleName + "." + selective;
+            } else {
+                project_.fullImports.insert(moduleName);
+                if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = moduleName;
+            }
+        }
+
+        // An extern declaration in the root source can bind to an implementation
+        // provided by an imported Forx source module with the same signature.
+        // Unmatched extern declarations retain their native C FFI behavior.
+        if (isRoot) {
+            for (const auto& declaration : program->functions) {
+                if (!declaration->isExtern) continue;
+                std::shared_ptr<Function> implementation;
+                std::string implementationKey;
+                bool ambiguous = false;
+                for (const auto& dependency : project_.ordered) {
+                    for (const auto& candidateFunction : dependency->functions) {
+                        if (candidateFunction->isExtern || candidateFunction->name != declaration->name ||
+                            candidateFunction->params.size() != declaration->params.size()) continue;
+                        bool sameSignature = true;
+                        for (size_t i = 0; i < declaration->params.size(); ++i)
+                            if (candidateFunction->params[i].type != declaration->params[i].type) sameSignature = false;
+                        if (declaration->explicitReturnType && candidateFunction->explicitReturnType &&
+                            candidateFunction->returnType != declaration->returnType) sameSignature = false;
+                        if (!sameSignature) continue;
+                        if (implementation) { ambiguous = true; break; }
+                        implementation = candidateFunction;
+                        implementationKey = candidateFunction->module.empty()
+                            ? candidateFunction->name : candidateFunction->module + "." + candidateFunction->name;
+                    }
+                    if (ambiguous) break;
+                }
+                if (implementation && !ambiguous)
+                    project_.symbolAliases[declaration->name] = implementationKey;
             }
         }
 
