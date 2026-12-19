@@ -64,7 +64,7 @@ jobs:
       - name: Build and execute a standalone Windows program
         run: |
           set -eux
-          printf 'import std;\\nstd.println("Windows x86-64 OK");\\n' > windows-smoke.fx
+          printf 'import std;\nstd.println("Windows x86-64 OK");\n' > windows-smoke.fx
           bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe
           ./windows-smoke.exe | grep -Fx "Windows x86-64 OK"
 
