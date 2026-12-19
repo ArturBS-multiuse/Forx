@@ -597,7 +597,11 @@ static void compileNativeModules(const fs::path& projectRoot,
     const fs::path outputRoot = projectRoot / "build" / "native";
     fs::create_directories(outputRoot);
     const char* configuredCc = std::getenv("CC");
+#if defined(_WIN32)
+    const std::string cc = configuredCc && *configuredCc ? configuredCc : "gcc";
+#else
     const std::string cc = configuredCc && *configuredCc ? configuredCc : "cc";
+#endif
     for (const auto& module : installedModuleNames(projectRoot)) {
         const fs::path moduleDirectory = projectRoot / "fxm" / module;
         const Json metadata = readModuleMetadata(moduleDirectory);
@@ -618,9 +622,14 @@ static void compileNativeModules(const fs::path& projectRoot,
             const fs::path source = moduleDirectory / sourceName;
             if (!fs::is_regular_file(source)) throw std::runtime_error("native source not found: " + source.string());
             const fs::path object = moduleOutput / (std::to_string(index++) + "-" + source.filename().string() + ".o");
-            const int status = runProcess({cc, "-O2", "-fPIC", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
-                                           "-Wall", "-Wextra", "-c", source.string(), "-I", moduleDirectory.string(),
-                                           "-o", object.string()});
+            const int status = runProcess({
+#if defined(_WIN32)
+                cc, "-O2", "-Wall", "-Wextra", "-c",
+#else
+                cc, "-O2", "-fPIC", "-fstack-protector-strong", "-D_FORTIFY_SOURCE=2",
+                "-Wall", "-Wextra", "-c",
+#endif
+                source.string(), "-I", moduleDirectory.string(), "-o", object.string()});
             if (status != 0) throw std::runtime_error("native compilation failed for module " + module);
             objects.push_back(fs::absolute(object).string());
         }
@@ -789,7 +798,13 @@ static int configCommand(int argc, char** argv) {
 static int doctorCommand(const char* argv0) {
     bool ok = true;
     const std::string compiler = compilerCommand(argv0);
-    if (fs::exists(compiler) && ::access(compiler.c_str(), X_OK) == 0)
+    if (fs::exists(compiler)
+#if defined(_WIN32)
+        && ::_access(compiler.c_str(), 0) == 0
+#else
+        && ::access(compiler.c_str(), X_OK) == 0
+#endif
+    )
         std::cout << "[ok] compiler: " << compiler << '\n';
     else {
         std::cout << "[fail] compiler: " << compiler << '\n';
