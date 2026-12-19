@@ -6,6 +6,8 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <sys/types.h>
+#include <errno.h>
+#include <ctype.h>
 #ifndef SOCK_CLOEXEC
 #define SOCK_CLOEXEC 0
 #endif
@@ -40,6 +42,8 @@ static char *forx_windows_strcasestr(const char *haystack, const char *needle) {
 #include <unistd.h>
 #endif
 
+#include <errno.h>
+#include <ctype.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/sha.h>
