@@ -1467,9 +1467,22 @@ private:
                         e->left = owner;
                         return checkExpr(e);
                     }
-                    const std::string local = currentModule_.empty() ? e->text : currentModule_ + "." + e->text;
+                    std::string functionName = e->text;
+                    auto functionAlias = project_.symbolAliases.find(functionName);
+                    if (functionAlias != project_.symbolAliases.end()) functionName = functionAlias->second;
+                    else {
+                        const auto dot = functionName.find('.');
+                        if (dot != std::string::npos) {
+                            const auto namespaceAlias = project_.namespaceAliases.find(functionName.substr(0, dot));
+                            if (namespaceAlias != project_.namespaceAliases.end())
+                                functionName = namespaceAlias->second + functionName.substr(dot);
+                        }
+                    }
+                    const std::string local = functionName.find('.') != std::string::npos
+                        ? functionName
+                        : (currentModule_.empty() ? functionName : currentModule_ + "." + functionName);
                     auto fn = functions_.find(local);
-                    if (fn == functions_.end()) fn = functions_.find(e->text);
+                    if (fn == functions_.end()) fn = functions_.find(functionName);
                     if (fn != functions_.end()) {
                         e->resolvedName = fn->first;
                         e->type = {"Cont", 0};
@@ -1569,7 +1582,16 @@ private:
             fail("only named functions can be called in this beta", e->line, e->column);
         std::string name = e->left->text;
         auto alias = project_.symbolAliases.find(name);
-        if (alias != project_.symbolAliases.end()) name = alias->second;
+        if (alias != project_.symbolAliases.end()) {
+            name = alias->second;
+        } else {
+            const auto dot = name.find('.');
+            if (dot != std::string::npos) {
+                const auto namespaceAlias = project_.namespaceAliases.find(name.substr(0, dot));
+                if (namespaceAlias != project_.namespaceAliases.end())
+                    name = namespaceAlias->second + name.substr(dot);
+            }
+        }
         if (name == "open" && project_.fsImported) name = "fs.open";
         std::vector<Type> argTypes;
         for (const auto& arg : e->args) argTypes.push_back(checkExpr(arg));
