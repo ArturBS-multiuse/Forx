@@ -295,9 +295,16 @@ struct Stmt {
     int line = 1, column = 1;
 };
 
+struct ImportName {
+    std::string name;
+    std::string alias;
+};
+
 struct ImportDecl {
     std::string path;
     std::string alias;
+    std::vector<ImportName> names;
+    bool fromImport = false;
     int line = 1, column = 1;
 };
 
@@ -343,18 +350,37 @@ public:
         p.path = path_;
         p.module = module_;
         while (!checkEnd()) {
-            if (match("import")) {
+            if (match("from")) {
                 const Token start = previous();
-                if (!checkKind(Token::String)) error("expected a quoted import path");
                 ImportDecl imp;
-                imp.path = advance().text;
+                imp.path = parseImportPath();
+                imp.fromImport = true;
+                imp.line = start.line;
+                imp.column = start.column;
+                consume("import", "expected 'import' after module path");
+                do {
+                    if (!checkKind(Token::Identifier)) error("expected a function name after 'from ... import'");
+                    ImportName item;
+                    item.name = advance().text;
+                    if (match("as")) {
+                        if (!checkKind(Token::Identifier)) error("expected an alias name after 'as'");
+                        item.alias = advance().text;
+                    }
+                    imp.names.push_back(std::move(item));
+                } while (match(","));
+                consumeImportTerminator();
+                p.imports.push_back(std::move(imp));
+            } else if (match("import")) {
+                const Token start = previous();
+                ImportDecl imp;
+                imp.path = parseImportPath();
                 imp.line = start.line;
                 imp.column = start.column;
                 if (match("as")) {
                     if (!checkKind(Token::Identifier)) error("expected an alias name after 'as'");
                     imp.alias = advance().text;
                 }
-                consume(";", "expected ';' after import");
+                consumeImportTerminator();
                 p.imports.push_back(std::move(imp));
             } else if (match("struct")) {
                 p.structs.push_back(parseStruct(previous()));
@@ -392,6 +418,24 @@ private:
     }
     [[noreturn]] void error(const std::string& message) const {
         throw CompileError(message, peek().line, peek().column);
+    }
+
+    std::string parseImportPath() {
+        if (checkKind(Token::String)) return advance().text;
+        if (!checkKind(Token::Identifier)) error("expected a quoted path or module name");
+        std::string path = advance().text;
+        while (check(".") || check("/")) {
+            const std::string separator = advance().text;
+            if (!checkKind(Token::Identifier)) error("expected a path component after '" + separator + "'");
+            path += separator + advance().text;
+        }
+        return path;
+    }
+
+    void consumeImportTerminator() {
+        if (match(";")) return;
+        if (checkEnd() || peek().line > previous().line) return;
+        error("expected ';' or a new line after import");
     }
 
     Type parseType() {
