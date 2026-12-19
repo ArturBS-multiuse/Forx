@@ -13,8 +13,12 @@
 #include <stdexcept>
 #include <string>
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <process.h>
 #include <io.h>
@@ -303,6 +307,7 @@ static std::string homeDirectory() {
 static fs::path configFile() {
 #if defined(_WIN32)
     if (const char* appData = std::getenv("APPDATA")) if (*appData) return fs::path(appData) / "Forx" / "config.json";
+    return fs::path(homeDirectory()) / "AppData" / "Roaming" / "Forx" / "config.json";
 #else
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME")) {
         if (*xdg) return fs::path(xdg) / "forx" / "config.json";
@@ -861,15 +866,15 @@ static int commandShortcuts(int argc, char** argv, const char* argv0) {
     std::ofstream script(shortcut, std::ios::binary | std::ios::trunc);
     if (!script) throw std::runtime_error("cannot create shortcut: " + shortcut.string());
 #if defined(_WIN32)
-    script << "@echo off\\r\\ncd /d \\"" << project.string() << "\\"\\r\\n\\"" << binary << "\\" run %*\\r\\n";
+    script << "@echo off\r\ncd /d \"" << project.string() << "\"\r\n\"" << binary << "\" run %*\r\n";
 #else
     auto shellQuote = [](const std::string& value) {
         std::string out = "'";
-        for (char c : value) out += c == '\\'' ? "'\\\\''" : std::string(1, c);
+        for (char c : value) out += c == '\'' ? "'\\''" : std::string(1, c);
         return out + "'";
     };
-    script << "#!/bin/sh\\ncd " << shellQuote(project.string()) << " || exit 1\\nexec "
-           << shellQuote(binary) << " run \\"$@\\"\\n";
+    script << "#!/bin/sh\ncd " << shellQuote(project.string()) << " || exit 1\nexec "
+           << shellQuote(binary) << " run \"$@\"\n";
 #endif
     script.close();
     if (!script) throw std::runtime_error("failed to write shortcut: " + shortcut.string());
