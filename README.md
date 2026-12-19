@@ -1,6 +1,6 @@
 # Forx 1.2.01
 
-Forx is a small, statically compiled language for Linux x86-64. It has a builtin core for printing, arrays, files, and networking, automatic memory management, and a library system that adds `math`, `os`, and `curl` on demand.
+Forx is a small, statically compiled language with native Linux x86-64 and Windows x86-64 targets. It has a builtin core for printing, arrays, files, and networking, automatic memory management, and a library system that adds `math`, `os`, and `curl` on demand.
 
 ## Created by
 
@@ -18,7 +18,7 @@ Forx is a **statically compiled** language that produces native x86-64 Linux exe
 
 1. The `forx` compiler parses `.fx` (or legacy `.fg` / `.frx`) source files.
 2. It type-checks the program, folds constant expressions, simplifies control flow, and emits stack-based x86-64 assembly with peephole optimizations. It does not yet include global register allocation.
-3. The assembler (`as`) and linker produce a native binary that links against the Forx runtime libraries (GC, arrays, file system, networking, containers).
+3. The platform toolchain's assembler and linker produce a native binary that links against the Forx runtime libraries (GC, arrays, file system, networking, containers).
 4. Memory is managed by a **conservative mark-and-sweep garbage collector**. You do not call `malloc`/`free`. Arrays, strings, structs, and other managed objects are reclaimed automatically when they become unreachable. The `trash` statement drops a reference immediately; `defer` schedules cleanup at the end of a function.
 5. Builtin modules (`std`, `array`, `fs`, `container`, `net`, `net/http`, …) are always available. Optional libraries (`math`, `os`, and `curl`) are installed on demand via the `frx` tool from the ForxLibs repository. Libraries are implemented as a thin Forx interface (`main.fx` with `extern` declarations) plus a C implementation that is compiled and linked when you build the project.
 
@@ -35,13 +35,13 @@ The project manager `frx` handles initialization, dependency installation, libra
 
 ## Current disadvantages / limitations
 
-- **Linux x86-64 only** (prebuilt release).
+- **Two native targets**: Linux x86-64 and Windows x86-64.
 - **Simple code generator**: No global register allocator or whole-program optimizer. Performance depends on workload and should be measured with the in-repository A/B benchmark suite.
 - **Conservative GC**: Can keep objects alive longer than necessary; does not move objects; pointer safety is not statically verified.
 - **Limited platform and toolchain support**: Needs a C compiler, assembler, and (for some features) OpenSSL / libcurl development packages.
 - **Library modules require `frx`**: Direct `forx run` on a file that imports a library does not build the library’s C code.
 - **Diagnostics are terse** by default (set `FORX_VERBOSE=1` for full messages).
-- **Early stage**: Missing many features expected in a mature language (generics, richer standard library, cross-compilation, Windows/macOS support, advanced concurrency primitives, etc.).
+- **Early stage**: Missing many features expected in a mature language (generics, richer standard library, cross-compilation, macOS support, advanced concurrency primitives, etc.).
 
 See [docs/known-limitations.md](docs/known-limitations.md) for the full list.
 
@@ -76,42 +76,37 @@ Future commercial versions could add an optimizer, better GC (or optional manual
 
 ## Platform support and repository layout
 
-The current native target is Linux x86-64. Windows x86-64 has reserved source and binary directories, but it is **not implemented yet**; its installer exits without changing the system. Other OS/architecture combinations receive a clear unsupported-platform message.
+Forx has native Linux x86-64 and Windows x86-64 compiler/runtime targets. The installers detect the operating system and CPU architecture, then delegate to the platform-specific installer. Other OS/architecture combinations receive a clear unsupported-platform message.
 
-```text
-/
-├── install.sh
-├── uninstall.sh
-├── install.ps1
-├── uninstall.ps1
-├── bin/
-│   ├── linux_x86_64/
-│   │   ├── forx
-│   │   └── libforx_*_runtime.a
-│   └── windows_x86_64/
-├── installers/
-│   ├── linux_x86_64/
-│   └── windows_x86_64/
-└── src/
-    ├── linux_x86_64/
-    └── windows_x86_64/
-```
+Repository layout:
 
-The root installers detect the operating system and CPU architecture, then delegate to the platform-specific installer. The platform binary is a native executable that can also be run without installation:
+    /
+    ├── install.sh
+    ├── uninstall.sh
+    ├── install.ps1
+    ├── uninstall.ps1
+    ├── bin/
+    │   ├── linux_x86_64/
+    │   │   ├── forx
+    │   │   └── libforx_*_runtime.a
+    │   └── windows_x86_64/
+    │       ├── forx.exe
+    │       └── libforx_*_runtime.a
+    ├── installers/
+    │   ├── linux_x86_64/
+    │   └── windows_x86_64/
+    └── src/
+        ├── linux_x86_64/
+        └── windows_x86_64/
 
-```bash
-./bin/linux_x86_64/forx --version
-./bin/linux_x86_64/forx run examples/hello.fx
-```
+Run the Linux compiler directly with ./bin/linux_x86_64/forx. On Windows, run bin/windows_x86_64/forx.exe.
 
-Install Forx on Linux x86-64:
+Install Forx on Linux x86-64 with ./install.sh, or on Windows x86-64 with PowerShell:
 
-```bash
-./install.sh
-forx --version
-```
+    .\install.ps1
+    forx --version
 
-The Windows installer currently reports **No support, sorry**: the compiler emits Linux ELF/System V assembly and the runtime uses POSIX APIs. A Windows port needs a PE/COFF backend, Windows runtime implementations, and native Windows CI before Windows can be advertised as supported.
+The Windows installer installs the native PE/COFF compiler and runtime archives into the per-user directory %LOCALAPPDATA%\Programs\Forx and adds that directory to the user's PATH. See docs/platform-support.md for Windows installation and target details.
 
 ## Quick start
 

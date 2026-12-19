@@ -1,0 +1,79 @@
+name: Build and commit Windows release binaries
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/windows_x86_64/**"
+      - ".github/workflows/build-windows-release-binaries.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install UCRT64 build dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            diffutils
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-winpthreads
+            mingw-w64-ucrt-x86_64-openssl
+
+      - name: Build compiler and runtime archives
+        run: |
+          set -eux
+          SOURCE_DIR=src/windows_x86_64
+          BINDIR=bin/windows_x86_64
+          mkdir -p "$BINDIR"
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -static -static-libgcc -static-libstdc++ "$SOURCE_DIR/main.cpp" "$SOURCE_DIR/project_manager.cpp" -o "$BINDIR/forx.exe"
+
+          gcc -std=c11 -O2 -pthread -c "$SOURCE_DIR/gc_runtime.c" -o /tmp/gc_runtime.o
+          gcc -std=c11 -O2 -pthread -c "$SOURCE_DIR/fs_runtime.c" -o /tmp/fs_runtime.o
+          gcc -std=c11 -O2 -pthread -c "$SOURCE_DIR/container_runtime.c" -o /tmp/container_runtime.o
+          gcc -std=c11 -O2 -pthread -c "$SOURCE_DIR/net_runtime.c" -o /tmp/net_runtime.o
+          gcc -std=c11 -O2 -c "$SOURCE_DIR/windows_runtime_compat.c" -o /tmp/windows_runtime_compat.o
+
+          ar rcs "$BINDIR/libforx_gc_runtime.a" /tmp/gc_runtime.o
+          ar rcs "$BINDIR/libforx_fs_runtime.a" /tmp/fs_runtime.o
+          ar rcs "$BINDIR/libforx_container_runtime.a" /tmp/container_runtime.o
+          ar rcs "$BINDIR/libforx_net_runtime.a" /tmp/net_runtime.o
+          ar rcs "$BINDIR/libforx_windows_compat.a" /tmp/windows_runtime_compat.o
+
+          test -s "$BINDIR/forx.exe"
+          "$BINDIR/forx.exe" --version
+          "$BINDIR/forx.exe" check tests/imports.fx
+
+      - name: Verify standalone Windows output
+        run: |
+          set -eux
+          printf 'import std;\nstd.println("Windows release OK");\n' > windows-release-smoke.fx
+          bin/windows_x86_64/forx.exe build windows-release-smoke.fx -o windows-release-smoke.exe
+          objdump -f windows-release-smoke.exe
+          ./windows-release-smoke.exe | grep -Fx "Windows release OK"
+          bin/windows_x86_64/forx.exe run tests/imports.fx > windows-imports.out
+          diff -u tests/expected/imports.out windows-imports.out
+
+      - name: Commit generated Windows release files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bin/windows_x86_64/forx.exe bin/windows_x86_64/libforx_gc_runtime.a bin/windows_x86_64/libforx_fs_runtime.a bin/windows_x86_64/libforx_container_runtime.a bin/windows_x86_64/libforx_net_runtime.a bin/windows_x86_64/libforx_windows_compat.a
+          if git diff --cached --quiet; then
+            echo "Windows x86-64 release files are already up to date."
+          else
+            git commit -m "Update generated Windows x86-64 release binaries"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi

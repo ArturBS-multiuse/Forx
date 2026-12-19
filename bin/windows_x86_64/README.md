@@ -1,5 +1,12 @@
 # Windows x86-64 binaries
 
-No native Windows executable is shipped yet. Do not place Linux ELF binaries in this directory.
+This directory contains the generated native Windows x86-64 compiler and runtime archives:
 
-The installer reports Windows as unsupported until a PE/COFF compiler backend and Windows runtime have passed Windows CI.
+- forx.exe
+- libforx_gc_runtime.a
+- libforx_fs_runtime.a
+- libforx_container_runtime.a
+- libforx_net_runtime.a
+- libforx_windows_compat.a
+
+The Windows release workflow builds and commits these files from src/windows_x86_64/. They are PE/COFF/MinGW-w64 artifacts and must never be replaced with Linux ELF binaries.

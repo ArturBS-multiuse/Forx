@@ -4611,7 +4611,7 @@ int main(int argc, char** argv) {
         }
         std::vector<std::string> linkArgs;
 #if defined(_WIN32)
-        linkArgs = {"gcc", "-x", "assembler", "-o", binaryPath.string(), assemblyPath.string()};
+        linkArgs = {"gcc", "-static", "-x", "assembler", "-o", binaryPath.string(), assemblyPath.string()};
         if (stripBinary) linkArgs.push_back("-s");
 #else
         linkArgs = {"cc", "-x", "assembler", "-no-pie"};
