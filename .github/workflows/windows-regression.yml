@@ -61,12 +61,31 @@ jobs:
           set -eux
           bin/windows_x86_64/forx.exe check tests/imports.fx
 
-      - name: Build and execute a standalone Windows program
+      - name: Build a standalone Windows program
         run: |
           set -eux
           printf 'import std;\nstd.println("Windows x86-64 OK");\n' > windows-smoke.fx
-          bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe
-          ./windows-smoke.exe | grep -Fx "Windows x86-64 OK"
+          FORX_VERBOSE=1 bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe
+          objdump -f windows-smoke.exe
+
+      - name: Capture standalone Windows program output
+        continue-on-error: true
+        run: |
+          set +e
+          ./windows-smoke.exe > windows-smoke.out 2> windows-smoke.err
+          status=$?
+          echo "PROGRAM_EXIT_CODE=$status"
+          echo "STDOUT:"
+          cat -v windows-smoke.out
+          echo "STDERR:"
+          cat -v windows-smoke.err
+          echo "STDOUT_BYTES:"
+          od -An -tx1 windows-smoke.out
+          exit 0
+
+      - name: Verify standalone Windows program output
+        run: |
+          grep -Fx "Windows x86-64 OK" windows-smoke.out
 
       - name: Compile and run Forx import regression on Windows
         run: |
