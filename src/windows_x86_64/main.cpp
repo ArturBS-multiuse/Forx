@@ -4636,7 +4636,7 @@ int main(int argc, char** argv) {
         linkArgs.insert(linkArgs.end(), {
             (runtimeDir / "libforx_windows_compat.a").string(),
             fsRuntimeLibrary.string(), containerRuntimeLibrary.string(), gcRuntimeLibrary.string(),
-            runtimeLibrary.string(), "-lws2_32", "-lssl", "-lcrypto", "-pthread", "-lm"
+            runtimeLibrary.string(), "-lssl", "-lcrypto", "-lws2_32", "-lcrypt32", "-lbcrypt", "-ladvapi32", "-lsecur32", "-pthread", "-lm"
         });
 #else
         if (result.needsNetworkRuntime) linkArgs.insert(linkArgs.end(), {runtimeLibrary.string(), "-lssl", "-lcrypto"});
