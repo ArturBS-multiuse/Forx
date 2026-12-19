@@ -65,13 +65,19 @@ done
 # Import syntax: quoted paths, unquoted module names, selective imports,
 # namespace/function aliases, and extern declarations linked to a Forx module.
 imports_actual=$(mktemp)
-if "$FORX" run "$ROOT/tests/imports.fx" > "$imports_actual" 2>/dev/null && \
-   cmp -s "$imports_actual" "$ROOT/tests/expected/imports.out"; then
-  note_pass
+imports_error=$(mktemp)
+if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/imports.fx" > "$imports_actual" 2> "$imports_error"; then
+  if cmp -s "$imports_actual" "$ROOT/tests/expected/imports.out"; then
+    note_pass
+  else
+    diff -u "$ROOT/tests/expected/imports.out" "$imports_actual" || true
+    note_fail "module import syntax output"
+  fi
 else
+  cat "$imports_error"
   note_fail "module import syntax and extern source binding"
 fi
-rm -f "$imports_actual"
+rm -f "$imports_actual" "$imports_error"
 
 # A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
 layout_work=$(mktemp -d)
