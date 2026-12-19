@@ -27,6 +27,7 @@ jobs:
             mingw-w64-ucrt-x86_64-binutils
             mingw-w64-ucrt-x86_64-winpthreads
             mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-gdb
 
       - name: Build native Windows x86-64 compiler
         run: |
@@ -61,12 +62,25 @@ jobs:
           set -eux
           bin/windows_x86_64/forx.exe check tests/imports.fx
 
-      - name: Build a standalone Windows program
+      - name: Build standalone Windows diagnostic programs
         run: |
           set -eux
+          printf 'import std;\n' > windows-noop.fx
           printf 'import std;\nstd.println("Windows x86-64 OK");\n' > windows-smoke.fx
-          FORX_VERBOSE=1 bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe
+          FORX_VERBOSE=1 bin/windows_x86_64/forx.exe build windows-noop.fx -o windows-noop.exe --emit-asm
+          FORX_VERBOSE=1 bin/windows_x86_64/forx.exe build windows-smoke.fx -o windows-smoke.exe --emit-asm
+          objdump -f windows-noop.exe
           objdump -f windows-smoke.exe
+
+      - name: Diagnose Windows no-op program
+        continue-on-error: true
+        run: |
+          gdb -batch -ex run -ex "bt full" -ex "info registers" --args ./windows-noop.exe
+
+      - name: Diagnose Windows println program
+        continue-on-error: true
+        run: |
+          gdb -batch -ex run -ex "bt full" -ex "info registers" --args ./windows-smoke.exe
 
       - name: Capture standalone Windows program output
         continue-on-error: true
