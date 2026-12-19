@@ -55,6 +55,10 @@ jobs:
           set -eux
           objdump -f bin/windows_x86_64/forx.exe
           bin/windows_x86_64/forx.exe --version
+          if objdump -p bin/windows_x86_64/forx.exe | grep -Ei 'libgcc|libstdc\\+\\+|libwinpthread'; then
+            echo "Compiler has a MinGW runtime DLL dependency." >&2
+            exit 1
+          fi
 
       - name: Check imported Forx source on Windows
         run: |
@@ -78,3 +82,11 @@ jobs:
           set -eux
           bin/windows_x86_64/forx.exe run tests/imports.fx > windows-imports.out
           diff -u tests/expected/imports.out windows-imports.out
+
+      - name: Test per-user Windows installation and uninstallation
+        run: |
+          set -eux
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./install.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
+          powershell.exe -NoProfile -Command "& '$env:RUNNER_TEMP\\Forx-Install-Test\\forx.exe' --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./uninstall.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
+          powershell.exe -NoProfile -Command "if (Test-Path -LiteralPath '$env:RUNNER_TEMP\\Forx-Install-Test') { exit 1 }"
