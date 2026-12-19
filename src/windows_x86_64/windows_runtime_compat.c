@@ -82,26 +82,26 @@ extern int64_t forx_http_use_header(const char *, const char *);
 FORX_SYSV int forx_sysv_print_string(const char *value, int newline) {
     if (!value) value = "null";
     const int result = fputs(value, stdout);
-    if (newline && putchar('\\n') == EOF) return EOF;
+    if (newline && putchar('\n') == EOF) return EOF;
     return result;
 }
 FORX_SYSV int forx_sysv_print_i64(long long value, int newline) {
-    return newline ? printf("%lld\\n", value) : printf("%lld", value);
+    return newline ? printf("%lld\n", value) : printf("%lld", value);
 }
 FORX_SYSV int forx_sysv_print_f64(double value, int newline) {
-    return newline ? printf("%g\\n", value) : printf("%g", value);
+    return newline ? printf("%g\n", value) : printf("%g", value);
 }
 FORX_SYSV int forx_sysv_print_bool(uint64_t value, int newline) {
     return forx_sysv_print_string(value ? "true" : "false", newline);
 }
 FORX_SYSV int forx_sysv_print_error(long long value, int newline) {
-    return newline ? printf("E%03lld\\n", value) : printf("E%03lld", value);
+    return newline ? printf("E%03lld\n", value) : printf("E%03lld", value);
 }
 FORX_SYSV int forx_sysv_print_pointer(uint64_t value, int newline) {
-    return newline ? printf("0x%llx\\n", (unsigned long long)value)
+    return newline ? printf("0x%llx\n", (unsigned long long)value)
                    : printf("0x%llx", (unsigned long long)value);
 }
-FORX_SYSV int forx_sysv_print_newline(void) { return putchar('\\n'); }
+FORX_SYSV int forx_sysv_print_newline(void) { return putchar('\n'); }
 FORX_SYSV int forx_sysv_scan_i64(int64_t *output) {
     if (!output) return EOF;
     long long value = 0;
