@@ -4372,7 +4372,7 @@ static std::string windowsAssembly(std::string assembly) {
     // codegen nor by the removed variadic assembly helpers.
     replaceAll(".extern printf\n", "");
     replaceAll(".extern scanf\n", "");
-    replaceAll(".extern snprintf\n");
+    replaceAll(".extern snprintf\n", "");
 
     // stdin is exposed by a small accessor rather than an ELF data relocation.
     replaceAll(".extern forx_sysv_stdin", "");
