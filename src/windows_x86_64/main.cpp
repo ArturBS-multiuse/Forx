@@ -4558,13 +4558,17 @@ int main(int argc, char** argv) {
         if (const char *extraObjects = std::getenv("FORX_EXTRA_LINK_INPUTS")) {
             std::stringstream inputs(extraObjects);
             std::string item;
+#if defined(_WIN32)
+            while (std::getline(inputs, item, ';')) if (!item.empty()) linkArgs.push_back(item);
+#else
             while (std::getline(inputs, item, ':')) if (!item.empty()) linkArgs.push_back(item);
+#endif
         }
         #if defined(_WIN32)
         linkArgs.insert(linkArgs.end(), {
             (runtimeDir / "libforx_windows_compat.a").string(),
             fsRuntimeLibrary.string(), containerRuntimeLibrary.string(), gcRuntimeLibrary.string(),
-            runtimeLibrary.string(), "-lws2_32", "-lssl", "-lcrypto", "-lpthread", "-lm"
+            runtimeLibrary.string(), "-lws2_32", "-lssl", "-lcrypto", "-pthread", "-lm"
         });
 #else
         if (result.needsNetworkRuntime) linkArgs.insert(linkArgs.end(), {runtimeLibrary.string(), "-lssl", "-lcrypto"});
