@@ -1609,6 +1609,8 @@ private:
             }
             case Expr::Unary: {
                 Type value = checkExpr(e->left);
+                if (value.base == "Future")
+                    fail("Future handles cannot be referenced or dereferenced; await the original variable", e->line, e->column);
                 if (e->text == "-") {
                     if (!value.isNumeric()) fail("unary '-' requires a numeric value", e->line, e->column);
                     e->type = value;
