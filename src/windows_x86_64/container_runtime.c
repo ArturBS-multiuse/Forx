@@ -4,10 +4,13 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if defined(__GNUC__) || defined(__clang__)
 extern void forx_gc_worker_enter(void) __attribute__((weak));
 extern void forx_gc_worker_leave(void) __attribute__((weak));
+extern int forx_gc_add_root(const uintptr_t *slot) __attribute__((weak));
+extern void forx_gc_remove_root(const uintptr_t *slot) __attribute__((weak));
 #else
 extern void forx_gc_worker_enter(void);
 extern void forx_gc_worker_leave(void);
@@ -53,6 +56,7 @@ static ForxTask *queue_tail;
 static pthread_once_t workers_once = PTHREAD_ONCE_INIT;
 static pthread_t workers[4];
 static size_t worker_count;
+static _Thread_local int forx_worker_thread;
 
 static uint64_t invoke_function(ForxTask *task) {
     const uint64_t *a = task->args;
@@ -70,53 +74,80 @@ static uint64_t invoke_function(ForxTask *task) {
     }
 }
 
-static void *worker_main(void *unused) {
-    (void)unused;
-    for (;;) {
-        pthread_mutex_lock(&queue_mutex);
-        while (!queue_head) pthread_cond_wait(&queue_condition, &queue_mutex);
-        ForxTask *task = queue_head;
+static ForxTask *take_queued_task(int wait_for_task) {
+    pthread_mutex_lock(&queue_mutex);
+    while (wait_for_task && !queue_head)
+        pthread_cond_wait(&queue_condition, &queue_mutex);
+    ForxTask *task = queue_head;
+    if (task) {
         queue_head = task->next;
         if (!queue_head) queue_tail = NULL;
-        pthread_mutex_unlock(&queue_mutex);
+        task->next = NULL;
+    }
+    pthread_mutex_unlock(&queue_mutex);
+    return task;
+}
 
-        pthread_mutex_lock(&task->mutex);
-        if (task->cancel_requested) {
-            void (FORX_SYSV *callback)(void) = task->callback;
-            task->callback = NULL;
-            task->state = callback ? TASK_COMPLETING : TASK_CANCELLED;
-            if (!callback) pthread_cond_broadcast(&task->condition);
-            pthread_mutex_unlock(&task->mutex);
-            if (callback) {
-                callback();
-                pthread_mutex_lock(&task->mutex);
-                task->state = TASK_CANCELLED;
-                pthread_cond_broadcast(&task->condition);
-                pthread_mutex_unlock(&task->mutex);
-            }
-            if (forx_gc_worker_leave) forx_gc_worker_leave();
-            continue;
-        }
-        task->state = TASK_RUNNING;
-        pthread_mutex_unlock(&task->mutex);
-
-        uint64_t result = invoke_function(task);
-
-        pthread_mutex_lock(&task->mutex);
-        task->result = result;
+static void execute_task(ForxTask *task) {
+    pthread_mutex_lock(&task->mutex);
+    if (task->cancel_requested) {
         void (FORX_SYSV *callback)(void) = task->callback;
         task->callback = NULL;
-        task->state = callback ? TASK_COMPLETING : TASK_FINISHED;
+        task->state = callback ? TASK_COMPLETING : TASK_CANCELLED;
         if (!callback) pthread_cond_broadcast(&task->condition);
         pthread_mutex_unlock(&task->mutex);
         if (callback) {
             callback();
             pthread_mutex_lock(&task->mutex);
-            task->state = TASK_FINISHED;
+            task->state = TASK_CANCELLED;
             pthread_cond_broadcast(&task->condition);
             pthread_mutex_unlock(&task->mutex);
         }
         if (forx_gc_worker_leave) forx_gc_worker_leave();
+        return;
+    }
+    task->state = TASK_RUNNING;
+    pthread_mutex_unlock(&task->mutex);
+
+    uint64_t result = invoke_function(task);
+
+    pthread_mutex_lock(&task->mutex);
+    __atomic_store_n(&task->result, result, __ATOMIC_RELEASE);
+    void (FORX_SYSV *callback)(void) = task->callback;
+    task->callback = NULL;
+    task->state = callback ? TASK_COMPLETING : TASK_FINISHED;
+    if (!callback) pthread_cond_broadcast(&task->condition);
+    pthread_mutex_unlock(&task->mutex);
+    if (callback) {
+        callback();
+        pthread_mutex_lock(&task->mutex);
+        task->state = TASK_FINISHED;
+        pthread_cond_broadcast(&task->condition);
+        pthread_mutex_unlock(&task->mutex);
+    }
+    if (forx_gc_worker_leave) forx_gc_worker_leave();
+}
+
+static void wait_for_task_change(ForxTask *task) {
+    struct timespec deadline;
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
+        pthread_cond_wait(&task->condition, &task->mutex);
+        return;
+    }
+    deadline.tv_nsec += 10000000L;
+    if (deadline.tv_nsec >= 1000000000L) {
+        ++deadline.tv_sec;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    (void)pthread_cond_timedwait(&task->condition, &task->mutex, &deadline);
+}
+
+static void *worker_main(void *unused) {
+    (void)unused;
+    forx_worker_thread = 1;
+    for (;;) {
+        ForxTask *task = take_queued_task(1);
+        if (task) execute_task(task);
     }
     return NULL;
 }
@@ -152,6 +183,12 @@ void *forx_container_run(void *function, int argc, const uint64_t *args) {
     task->argc = argc;
     task->state = TASK_QUEUED;
     if (args && argc) memcpy(task->args, args, (size_t)argc * sizeof(uint64_t));
+    if (forx_gc_add_root && forx_gc_add_root((const uintptr_t *)&task->result) != 0) {
+        pthread_cond_destroy(&task->condition);
+        pthread_mutex_destroy(&task->mutex);
+        free(task);
+        return NULL;
+    }
     if (forx_gc_worker_enter) forx_gc_worker_enter();
     pthread_mutex_lock(&queue_mutex);
     if (queue_tail) queue_tail->next = task;
@@ -166,8 +203,18 @@ int forx_container_wait(void *handle) {
     ForxTask *task = (ForxTask *)handle;
     if (!task) return -1;
     pthread_mutex_lock(&task->mutex);
-    while (task->state == TASK_QUEUED || task->state == TASK_RUNNING || task->state == TASK_COMPLETING)
-        pthread_cond_wait(&task->condition, &task->mutex);
+    while (task->state == TASK_QUEUED || task->state == TASK_RUNNING || task->state == TASK_COMPLETING) {
+        if (!forx_worker_thread) {
+            pthread_cond_wait(&task->condition, &task->mutex);
+            continue;
+        }
+        pthread_mutex_unlock(&task->mutex);
+        ForxTask *nested = take_queued_task(0);
+        if (nested) execute_task(nested);
+        pthread_mutex_lock(&task->mutex);
+        if (!nested && (task->state == TASK_QUEUED || task->state == TASK_RUNNING || task->state == TASK_COMPLETING))
+            wait_for_task_change(task);
+    }
     int state = task->state;
     pthread_mutex_unlock(&task->mutex);
     return state == TASK_FINISHED ? 0 : 1;
@@ -231,6 +278,7 @@ int forx_container_release(void *handle) {
     ForxTask *task = (ForxTask *)handle;
     if (!task) return 0;
     (void)forx_container_wait(task);
+    if (forx_gc_remove_root) forx_gc_remove_root((const uintptr_t *)&task->result);
     pthread_mutex_destroy(&task->mutex);
     pthread_cond_destroy(&task->condition);
     free(task);

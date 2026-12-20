@@ -111,6 +111,22 @@ else
 fi
 rm -f "$string_actual" "$string_error"
 
+# Native async functions, Future<T> values, nested awaits, and automatic task cleanup.
+async_actual=$(mktemp)
+async_error=$(mktemp)
+if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/async.fx" > "$async_actual" 2> "$async_error"; then
+  if cmp -s "$ROOT/tests/expected/async.out" "$async_actual"; then
+    note_pass
+  else
+    diff -u "$ROOT/tests/expected/async.out" "$async_actual" || true
+    note_fail "async/await output"
+  fi
+else
+  cat "$async_error"
+  note_fail "async/await runtime"
+fi
+rm -f "$async_actual" "$async_error"
+
 # A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
 layout_work=$(mktemp -d)
 if "$FORX" build "$ROOT/tests/reservation-layout.fx" -o "$layout_work/layout" --emit-asm >/dev/null 2>&1; then

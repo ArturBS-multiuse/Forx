@@ -33,6 +33,13 @@ _Static_assert(sizeof(void *) == sizeof(void (*)(void)), "Forx defer trampoline 
 void forx_gc_free(void *ptr);
 void forx_gc_shutdown(void);
 
+typedef struct ForxGcRoot {
+    const uintptr_t *slot;
+    struct ForxGcRoot *next;
+} ForxGcRoot;
+
+static ForxGcRoot *gc_roots;
+
 typedef struct ForxGcBlock {
     void *base;
     size_t size;
@@ -55,6 +62,31 @@ static size_t gc_live_objects;
 static size_t gc_threshold = FORX_GC_INITIAL_THRESHOLD;
 static size_t gc_active_tasks;
 static int gc_initialized;
+
+int forx_gc_add_root(const uintptr_t *slot) {
+    if (!slot) return -1;
+    ForxGcRoot *root = (ForxGcRoot *)malloc(sizeof(*root));
+    if (!root) return -1;
+    root->slot = slot;
+    pthread_mutex_lock(&gc_mutex);
+    root->next = gc_roots;
+    gc_roots = root;
+    pthread_mutex_unlock(&gc_mutex);
+    return 0;
+}
+
+void forx_gc_remove_root(const uintptr_t *slot) {
+    if (!slot) return;
+    pthread_mutex_lock(&gc_mutex);
+    ForxGcRoot **link = &gc_roots;
+    while (*link && (*link)->slot != slot) link = &(*link)->next;
+    if (*link) {
+        ForxGcRoot *root = *link;
+        *link = root->next;
+        free(root);
+    }
+    pthread_mutex_unlock(&gc_mutex);
+}
 
 __attribute__((constructor)) static void forx_gc_capture_initial_stack(void) {
     volatile unsigned char marker = 0;
@@ -141,6 +173,13 @@ static size_t gc_collect_locked(uintptr_t stack_low) {
     size_t tail = 0;
     for (ForxGcBlock *node = gc_blocks; node; node = node->next)
         if (node->marked) queue[tail++] = node;
+
+    /* Task result slots live outside the managed heap and remain roots until
+       their Future/ContRun handle is released. */
+    for (ForxGcRoot *root = gc_roots; root; root = root->next) {
+        uintptr_t candidate = __atomic_load_n(root->slot, __ATOMIC_ACQUIRE);
+        gc_mark_candidate_locked(candidate, queue, &tail);
+    }
 
     /* Save register roots as well as scanning the active stack. A managed
        pointer may be live only in a callee-saved register at this call site;
@@ -405,6 +444,11 @@ void forx_gc_shutdown(void) {
     }
     gc_blocks = NULL;
     gc_free_blocks = NULL;
+    while (gc_roots) {
+        ForxGcRoot *root = gc_roots;
+        gc_roots = root->next;
+        free(root);
+    }
     gc_live_bytes = 0;
     gc_live_objects = 0;
     gc_active_tasks = 0;

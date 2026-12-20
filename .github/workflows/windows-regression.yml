@@ -95,6 +95,12 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/string.fx > windows-string.out
           diff -u tests/expected/string.out windows-string.out
 
+      - name: Compile and run async and await regression on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe run tests/async.fx > windows-async.out
+          diff -u tests/expected/async.out windows-async.out
+
       - name: Test per-user Windows installation and uninstallation
         run: |
           set -eux
