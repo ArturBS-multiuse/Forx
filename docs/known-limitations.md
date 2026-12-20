@@ -26,6 +26,15 @@ classes, anchors, and greedy `*`, `+`, and `?` quantifiers. Groups, alternation,
 counted quantifiers, captures, lookarounds, backreferences, flags, and Unicode
 character properties are not implemented. Patterns longer than 4,096 bytes are rejected, and matching has a fixed step budget.
 
-Native asynchronous execution (`async`/`await`), Promise/Future values and
-continuations, contextual `self`, transformation masks, and non-blocking
-`time.sleepAsync` remain planned work and are not implemented.
+Native `async func`, typed `Future<T>`, and `await` are implemented using the
+existing four-worker task pool. A Future is single-use; unawaited Futures are
+joined and released when their containing scope exits. `await` blocks the
+current thread until the result is ready. Promise chaining, cancellation,
+async I/O, and non-blocking `time.sleepAsync` are not implemented. Async
+functions require explicit return types and currently reject scalar
+`float64` parameters and return values. Future values cannot be copied,
+aliased, passed as arguments, stored in structs, or boxed into `any`.
+Runtime traps that escape an async function are not converted into a
+Future error value; handle expected failures inside the async function.
+
+Context-sensitive `self` and transformation masks remain planned work.

@@ -35,6 +35,9 @@
 - Add millisecond-based blocking `sleep`, `delay`, and `sleepMs` entry points.
 - Add builtin `string` utilities for byte length, substring, search, trimming, case conversion, and literal replacement.
 - Add builtin `string.regex` matching, search, and global replacement with a bounded, documented regex subset.
+- Add native `async func` declarations, typed `Future<T>` handles, and the `await` expression on Linux and Windows.
+- Schedule async functions on the existing bounded worker pool, support nested awaits, and release unawaited tasks at scope exit.
+- Root completed asynchronous results in the garbage collector until their Future handles are consumed or cleaned up.
 - Support namespace aliases and selective imports for both string modules.
-- Add Linux and Windows regression coverage, including missing-import negative tests.
-- Async/await, Promise/Future, masks, contextual `self`, regex captures/groups/alternation, and non-blocking sleep remain planned work.
+- Add Linux and Windows regression coverage for time, string, regex, async/await, and compile-time errors.
+- Promise chaining, cancellation, async I/O, scalar `float64` async parameters/returns, contextual `self`, masks, and advanced regex constructs remain unsupported.
