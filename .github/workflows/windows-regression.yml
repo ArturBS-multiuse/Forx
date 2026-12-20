@@ -89,6 +89,12 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/time.fx > windows-time.out
           diff -u tests/expected/time.out windows-time.out
 
+      - name: Compile and run builtin string and regex regression on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe run tests/string.fx > windows-string.out
+          diff -u tests/expected/string.out windows-string.out
+
       - name: Test per-user Windows installation and uninstallation
         run: |
           set -eux

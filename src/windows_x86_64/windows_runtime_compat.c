@@ -73,6 +73,19 @@ extern int64_t forx_http_respond_full(int, int, const char *);
 extern int64_t forx_http_dispatch(int, const char *, const char *);
 extern int64_t forx_http_use_header(const char *, const char *);
 
+extern int64_t forx_string_length(const char *);
+extern int64_t forx_string_contains(const char *, const char *);
+extern int64_t forx_string_starts_with(const char *, const char *);
+extern int64_t forx_string_ends_with(const char *, const char *);
+extern char *forx_string_to_lower(const char *);
+extern char *forx_string_to_upper(const char *);
+extern char *forx_string_trim(const char *);
+extern char *forx_string_replace(const char *, const char *, const char *);
+extern char *forx_string_substring(const char *, int64_t, int64_t);
+extern int64_t forx_string_regex_match(const char *, const char *);
+extern int64_t forx_string_regex_search(const char *, const char *);
+extern char *forx_string_regex_replace(const char *, const char *, const char *);
+
 /*
  * Fixed-signature System V entry points for console I/O. The SysV ABI and the
  * Microsoft x64 ABI use different varargs register-save layouts, so a va_list
@@ -238,6 +251,19 @@ BRIDGE_VOID(defer_push, (void *function, size_t argc, const uintptr_t *args), (f
 BRIDGE_VOID(defer_run, (void *mark), (mark))
 BRIDGE_VOID(gc_worker_enter, (void), ())
 BRIDGE_VOID(gc_worker_leave, (void), ())
+
+BRIDGE(int64_t, string_length, (const char *value), (value))
+BRIDGE(int64_t, string_contains, (const char *value, const char *needle), (value, needle))
+BRIDGE(int64_t, string_starts_with, (const char *value, const char *prefix), (value, prefix))
+BRIDGE(int64_t, string_ends_with, (const char *value, const char *suffix), (value, suffix))
+BRIDGE(char *, string_to_lower, (const char *value), (value))
+BRIDGE(char *, string_to_upper, (const char *value), (value))
+BRIDGE(char *, string_trim, (const char *value), (value))
+BRIDGE(char *, string_replace, (const char *value, const char *old_text, const char *new_text), (value, old_text, new_text))
+BRIDGE(char *, string_substring, (const char *value, int64_t start, int64_t length), (value, start, length))
+BRIDGE(int64_t, string_regex_match, (const char *value, const char *pattern), (value, pattern))
+BRIDGE(int64_t, string_regex_search, (const char *value, const char *pattern), (value, pattern))
+BRIDGE(char *, string_regex_replace, (const char *value, const char *pattern, const char *replacement), (value, pattern, replacement))
 
 BRIDGE(uint64_t, fs_open, (const char *path, const char *mode), (path, mode))
 BRIDGE(int, fs_is_open, (uint64_t id), (id))

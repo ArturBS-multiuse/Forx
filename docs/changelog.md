@@ -33,6 +33,8 @@
 
 - Introduce the builtin `time` namespace on Linux x86-64 and Windows x86-64.
 - Add millisecond-based blocking `sleep`, `delay`, and `sleepMs` entry points.
-- Add regression coverage for namespace imports and selective function aliases.
-- Async/await, Promise, masks, contextual `self`, and the `str`/regex builtin remain
-  planned work and are not included in this foundation change.
+- Add builtin `string` utilities for byte length, substring, search, trimming, case conversion, and literal replacement.
+- Add builtin `string.regex` matching, search, and global replacement with a bounded, documented regex subset.
+- Support namespace aliases and selective imports for both string modules.
+- Add Linux and Windows regression coverage, including missing-import negative tests.
+- Async/await, Promise/Future, masks, contextual `self`, regex captures/groups/alternation, and non-blocking sleep remain planned work.

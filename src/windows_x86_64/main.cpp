@@ -970,6 +970,8 @@ struct LoadedProject {
     bool httpImported = false;
     bool fsImported = false;
     bool timeImported = false;
+    bool stringImported = false;
+    bool stringRegexImported = false;
 };
 
 class ProjectLoader {
@@ -1056,6 +1058,31 @@ private:
                     const std::string function = imp.path.substr(4);
                     project_.stdFunctions.insert(function);
                     if (!imp.alias.empty()) project_.symbolAliases[imp.alias] = "std." + function;
+                }
+                continue;
+            }
+            if (imp.path == "string" || imp.path == "string.regex" || imp.path == "string/regex") {
+                const bool regexModule = imp.path != "string";
+                project_.stringImported = true;
+                if (regexModule) project_.stringRegexImported = true;
+                const std::string moduleName = regexModule ? "string.regex" : "string";
+                const std::unordered_set<std::string> stringFunctions = {
+                    "length", "contains", "startsWith", "endsWith", "toLower", "toUpper",
+                    "trim", "replace", "substring"
+                };
+                const std::unordered_set<std::string> regexFunctions = {"match", "search", "replace"};
+                if (imp.fromImport) {
+                    for (const auto& item : imp.names) {
+                        const bool known = regexModule
+                            ? regexFunctions.count(item.name) != 0
+                            : stringFunctions.count(item.name) != 0;
+                        if (!known)
+                            throw CompileError("unknown " + moduleName + " function '" + item.name + "'", imp.line, imp.column);
+                        project_.symbolAliases[item.alias.empty() ? item.name : item.alias] =
+                            moduleName + "." + item.name;
+                    }
+                } else if (!imp.alias.empty()) {
+                    project_.namespaceAliases[imp.alias] = moduleName;
                 }
                 continue;
             }
@@ -1634,6 +1661,62 @@ private:
         }
         std::vector<Type> argTypes;
         for (const auto& arg : e->args) argTypes.push_back(checkExpr(arg));
+
+        if (name.rfind("string.", 0) == 0) {
+            if (!project_.stringImported)
+                fail("string module is not imported; add import string;", e->line, e->column);
+            e->resolvedName = name;
+            const std::string prefix = "string.regex.";
+            if (name.rfind(prefix, 0) == 0) {
+                if (!project_.stringRegexImported)
+                    fail("string.regex module is not imported; add import string.regex;", e->line, e->column);
+                const std::string method = name.substr(prefix.size());
+                if (method == "match" || method == "search") {
+                    requireArgCount(e, 2, 2, method);
+                    if (argTypes[0] != Type{"string", 0} || argTypes[1] != Type{"string", 0})
+                        fail("string.regex." + method + " expects (string value, string pattern)", e->line, e->column);
+                    e->type = {"bool", 0};
+                } else if (method == "replace") {
+                    requireArgCount(e, 3, 3, method);
+                    for (const Type& type : argTypes)
+                        if (type != Type{"string", 0})
+                            fail("string.regex.replace expects (string value, string pattern, string replacement)", e->line, e->column);
+                    e->type = {"string", 0};
+                } else {
+                    fail("unknown string.regex function '" + method + "'", e->line, e->column);
+                }
+                return e->type;
+            }
+            const std::string method = name.substr(7);
+            if (method == "length") {
+                requireArgCount(e, 1, 1, method);
+                if (argTypes[0] != Type{"string", 0}) fail("string.length expects a string", e->line, e->column);
+                e->type = {"int", 0};
+            } else if (method == "contains" || method == "startsWith" || method == "endsWith") {
+                requireArgCount(e, 2, 2, method);
+                if (argTypes[0] != Type{"string", 0} || argTypes[1] != Type{"string", 0})
+                    fail("string." + method + " expects two strings", e->line, e->column);
+                e->type = {"bool", 0};
+            } else if (method == "toLower" || method == "toUpper" || method == "trim") {
+                requireArgCount(e, 1, 1, method);
+                if (argTypes[0] != Type{"string", 0}) fail("string." + method + " expects a string", e->line, e->column);
+                e->type = {"string", 0};
+            } else if (method == "replace") {
+                requireArgCount(e, 3, 3, method);
+                for (const Type& type : argTypes)
+                    if (type != Type{"string", 0})
+                        fail("string.replace expects (string value, string old, string replacement)", e->line, e->column);
+                e->type = {"string", 0};
+            } else if (method == "substring") {
+                requireArgCount(e, 3, 3, method);
+                if (argTypes[0] != Type{"string", 0} || argTypes[1] != Type{"int", 0} || argTypes[2] != Type{"int", 0})
+                    fail("string.substring expects (string value, int start, int length)", e->line, e->column);
+                e->type = {"string", 0};
+            } else {
+                fail("unknown string function '" + method + "'", e->line, e->column);
+            }
+            return e->type;
+        }
 
         if (name.rfind("gc.", 0) == 0)
             fail("unknown function '" + name + "'", e->line, e->column);
@@ -2992,6 +3075,7 @@ private:
         const std::string& name = e->resolvedName;
         if (name == "sleep") { genExpr(e->args[0]); text_ << "  mov rdi, rax\n"; emitCall("sleep@PLT"); text_ << "  xor eax, eax\n"; return; }
         if (name == "sleepMs") { genExpr(e->args[0]); text_ << "  test rax, rax\n  js __forx_sleep_panic\n  imul rdi, rax, 1000\n"; emitCall("usleep@PLT"); text_ << "  xor eax, eax\n"; return; }
+        if (name.rfind("string.", 0) == 0) { genStringCall(name, e); return; }
         if (name.rfind("container.", 0) == 0) { genContainerCall(name.substr(10), e); return; }
         if (name.rfind("std.", 0) == 0) { genStdCall(name.substr(4), e); return; }
         if (name.rfind("fs.", 0) == 0) { genFileCall(name, e); return; }
@@ -3142,6 +3226,28 @@ private:
         } else if (name == "fs.File.isOpen") {
             emitCall("forx_fs_is_open");
         }
+    }
+
+    void genStringCall(const std::string& name, const ExprPtr& e) {
+        std::string symbol;
+        if (name == "string.length") symbol = "forx_string_length";
+        else if (name == "string.contains") symbol = "forx_string_contains";
+        else if (name == "string.startsWith") symbol = "forx_string_starts_with";
+        else if (name == "string.endsWith") symbol = "forx_string_ends_with";
+        else if (name == "string.toLower") symbol = "forx_string_to_lower";
+        else if (name == "string.toUpper") symbol = "forx_string_to_upper";
+        else if (name == "string.trim") symbol = "forx_string_trim";
+        else if (name == "string.replace") symbol = "forx_string_replace";
+        else if (name == "string.substring") symbol = "forx_string_substring";
+        else if (name == "string.regex.match") symbol = "forx_string_regex_match";
+        else if (name == "string.regex.search") symbol = "forx_string_regex_search";
+        else if (name == "string.regex.replace") symbol = "forx_string_regex_replace";
+        else throw CompileError("unknown string runtime function '" + name + "'", e->line, e->column);
+
+        for (const auto& arg : e->args) { genExpr(arg); emitPush("rax"); }
+        static const char* regs[] = {"rdi", "rsi", "rdx"};
+        for (int i = static_cast<int>(e->args.size()) - 1; i >= 0; --i) emitPop(regs[i]);
+        emitCall(symbol);
     }
 
     void genSystemCall(const std::string& name, const ExprPtr& e) {
@@ -4306,6 +4412,18 @@ static std::string windowsAssembly(std::string assembly) {
         {"forx_defer_run", "forx_sysv_defer_run"},
         {"forx_gc_worker_enter", "forx_sysv_gc_worker_enter"},
         {"forx_gc_worker_leave", "forx_sysv_gc_worker_leave"},
+        {"forx_string_length", "forx_sysv_string_length"},
+        {"forx_string_contains", "forx_sysv_string_contains"},
+        {"forx_string_starts_with", "forx_sysv_string_starts_with"},
+        {"forx_string_ends_with", "forx_sysv_string_ends_with"},
+        {"forx_string_to_lower", "forx_sysv_string_to_lower"},
+        {"forx_string_to_upper", "forx_sysv_string_to_upper"},
+        {"forx_string_trim", "forx_sysv_string_trim"},
+        {"forx_string_replace", "forx_sysv_string_replace"},
+        {"forx_string_substring", "forx_sysv_string_substring"},
+        {"forx_string_regex_match", "forx_sysv_string_regex_match"},
+        {"forx_string_regex_search", "forx_sysv_string_regex_search"},
+        {"forx_string_regex_replace", "forx_sysv_string_regex_replace"},
         {"forx_fs_open", "forx_sysv_fs_open"},
         {"forx_fs_is_open", "forx_sysv_fs_is_open"},
         {"forx_fs_read", "forx_sysv_fs_read"},
