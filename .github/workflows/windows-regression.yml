@@ -83,6 +83,12 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/imports.fx > windows-imports.out
           diff -u tests/expected/imports.out windows-imports.out
 
+      - name: Compile and run builtin time regression on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe run tests/time.fx > windows-time.out
+          diff -u tests/expected/time.out windows-time.out
+
       - name: Test per-user Windows installation and uninstallation
         run: |
           set -eux
