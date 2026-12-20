@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the Forx 1.2.01 compiler, the frx manager, and their dependencies.
+# Install the Forx 1.3.00 compiler, the frx manager, and their dependencies.
 #
 #   ./install.sh                     install dependencies, then Forx
 #   ./install.sh --no-deps           install Forx only (dependencies already present)
@@ -33,7 +33,7 @@ done
 
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64|Linux:amd64) ;;
-  *) echo "Forx 1.2.01 prebuilt release supports Linux x86-64 only." >&2; exit 1 ;;
+  *) echo "Forx prebuilt release supports Linux x86-64 only." >&2; exit 1 ;;
 esac
 
 for file in \
@@ -142,14 +142,15 @@ run_privileged install -m 0644 "$REPO_ROOT/bin/linux_x86_64/libforx_net_runtime.
 run_privileged install -m 0644 "$REPO_ROOT/bin/linux_x86_64/libforx_container_runtime.a" "$DESTDIR$LIBDIR/libforx_container_runtime.a"
 run_privileged install -m 0644 "$REPO_ROOT/bin/linux_x86_64/libforx_fs_runtime.a" "$DESTDIR$LIBDIR/libforx_fs_runtime.a"
 run_privileged install -m 0644 "$REPO_ROOT/bin/linux_x86_64/libforx_gc_runtime.a" "$DESTDIR$LIBDIR/libforx_gc_runtime.a"
-run_privileged sh -c 'printf "%s\n" "Forx 1.2.01" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
+run_privileged sh -c 'printf "%s\n" "Forx release installer managed CLI entry point" > "$1"' sh "$DESTDIR$LIBDIR/.forx-release-managed"
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "Dry run complete. Nothing was installed."
   exit 0
 fi
 
-printf 'Forx 1.2.01 (Oficial) installed.\n'
+INSTALLED_VERSION=$("$DESTDIR$BINDIR/forx" --version)
+printf '%s installed.\n' "$INSTALLED_VERSION"
 printf 'Compiler and project manager: %s/forx\n' "$BINDIR"
 printf 'Alias: %s/frx -> forx\n' "$BINDIR"
 printf 'Runtime libraries: %s\n' "$LIBDIR"

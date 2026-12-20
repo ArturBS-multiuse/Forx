@@ -79,6 +79,38 @@ else
 fi
 rm -f "$imports_actual" "$imports_error"
 
+# Builtin time namespace: namespace calls and selective aliases use millisecond delays.
+time_actual=$(mktemp)
+time_error=$(mktemp)
+if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/time.fx" > "$time_actual" 2> "$time_error"; then
+  if [ "$(cat "$time_actual")" = "time-ok" ]; then
+    note_pass
+  else
+    cat "$time_actual"
+    note_fail "builtin time namespace output"
+  fi
+else
+  cat "$time_error"
+  note_fail "builtin time namespace"
+fi
+rm -f "$time_actual" "$time_error"
+
+# Builtin string and string.regex namespaces, including aliases and regex matching.
+string_actual=$(mktemp)
+string_error=$(mktemp)
+if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/string.fx" > "$string_actual" 2> "$string_error"; then
+  if cmp -s "$ROOT/tests/expected/string.out" "$string_actual"; then
+    note_pass
+  else
+    diff -u "$ROOT/tests/expected/string.out" "$string_actual" || true
+    note_fail "builtin string and regex output"
+  fi
+else
+  cat "$string_error"
+  note_fail "builtin string and regex namespaces"
+fi
+rm -f "$string_actual" "$string_error"
+
 # A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
 layout_work=$(mktemp -d)
 if "$FORX" build "$ROOT/tests/reservation-layout.fx" -o "$layout_work/layout" --emit-asm >/dev/null 2>&1; then

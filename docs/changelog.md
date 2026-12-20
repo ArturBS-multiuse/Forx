@@ -27,3 +27,14 @@
 - Add regression coverage for 12-byte stack layout, too-small reservations, the removed intrinsic,
   and the reversed `var type name` declaration order.
 - Update release documentation, CLI version, installer metadata, and examples.
+
+
+## 1.3.00 (development)
+
+- Introduce the builtin `time` namespace on Linux x86-64 and Windows x86-64.
+- Add millisecond-based blocking `sleep`, `delay`, and `sleepMs` entry points.
+- Add builtin `string` utilities for byte length, substring, search, trimming, case conversion, and literal replacement.
+- Add builtin `string.regex` matching, search, and global replacement with a bounded, documented regex subset.
+- Support namespace aliases and selective imports for both string modules.
+- Add Linux and Windows regression coverage, including missing-import negative tests.
+- Async/await, Promise/Future, masks, contextual `self`, regex captures/groups/alternation, and non-blocking sleep remain planned work.

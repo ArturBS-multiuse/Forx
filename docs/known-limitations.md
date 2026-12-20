@@ -1,4 +1,4 @@
-# Known limitations (Forx 1.2.01)
+# Known limitations (Forx 1.3.00)
 
 - **Platform.** The prebuilt release targets Linux x86-64 only.
 - **Native code needs frx.** `forx run` and `forx build` on a file that imports a library do not compile the library's C sources. Use `frx run` or `frx build`.
@@ -11,3 +11,21 @@
 - **Diagnostics are compact.** Messages are hidden unless `FORX_VERBOSE=1`.
 - **Performance.** The code generator is simple; see [benchmark.md](benchmark.md).
 - **Legacy extension.** `.fg` source files are still accepted.
+
+
+## Forx 1.3.00 development status
+
+The builtin `time` namespace currently provides blocking millisecond delays through
+`time.sleep(milliseconds)`, `time.delay(milliseconds)`, and
+`time.sleepMs(milliseconds)`. These calls require `import time`.
+
+The `string` and `string.regex` builtins are available on both targets. String
+lengths and slices use UTF-8 byte offsets; case conversion is ASCII-only. The regex
+engine supports literals, dot, bracket classes/ranges, common escaped character
+classes, anchors, and greedy `*`, `+`, and `?` quantifiers. Groups, alternation,
+counted quantifiers, captures, lookarounds, backreferences, flags, and Unicode
+character properties are not implemented. Patterns longer than 4,096 bytes are rejected, and matching has a fixed step budget.
+
+Native asynchronous execution (`async`/`await`), Promise/Future values and
+continuations, contextual `self`, transformation masks, and non-blocking
+`time.sleepAsync` remain planned work and are not implemented.

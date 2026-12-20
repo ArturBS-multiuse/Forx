@@ -1,0 +1,23 @@
+import std;
+import string;
+import string.regex as rx;
+from string import length as size, toLower as lower;
+from string.regex import match as fullMatch, search as findPattern;
+
+std.println(string.length("Forx"));
+std.println(string.contains("Forx 1.3.00", "1.3"));
+std.println(string.startsWith("Forx compiler", "Forx"));
+std.println(string.endsWith("Forx compiler", "compiler"));
+std.println(string.toLower("FORX"));
+std.println(string.toUpper("forx"));
+std.println(string.trim("  hello\t"));
+std.println(string.replace("red blue red", "red", "green"));
+std.println(string.substring("Forx 1.3.00", 5, 4));
+std.println(size("alias"));
+std.println(lower("HELLO"));
+std.println(string.regex.match("user42", "^[a-z]+[0-9]+$"));
+std.println(string.regex.match("user", "[a-z]+[0-9]+"));
+std.println(rx.search("order=AB123", "[A-Z]+[0-9]+"));
+std.println(string.regex.replace("id=123;qty=8", "[0-9]+", "N"));
+std.println(fullMatch("forx", "forx"));
+std.println(findPattern("account_7", "^[a-z]+_[0-9]+$"));
