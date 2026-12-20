@@ -36,5 +36,8 @@ functions require explicit return types and currently reject scalar
 aliased, passed as arguments, stored in structs, or boxed into `any`.
 Runtime traps that escape an async function are not converted into a
 Future error value; handle expected failures inside the async function.
+The conservative collector does not scan worker stacks, so allocations made
+by async/container workers are pinned until process shutdown. Allocation-heavy
+long-running tasks can therefore increase retained memory.
 
 Context-sensitive `self` and transformation masks remain planned work.

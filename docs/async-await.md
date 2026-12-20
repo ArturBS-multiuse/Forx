@@ -74,6 +74,8 @@ If a Future leaves its containing scope without being awaited, Forx waits for th
 
 The task result is registered as a GC root until the Future handle is consumed or cleaned up. Managed results such as strings therefore remain alive between task completion and `await`.
 
+The current conservative collector does not scan worker-thread stacks. To avoid reclaiming live worker data, allocations made on worker threads are pinned and retained until process shutdown. Keep allocation-heavy asynchronous work bounded; long-running programs that allocate heavily inside async tasks can grow their retained heap.
+
 ## Runtime model and current limits
 
 - Async calls use the existing four-worker native task pool. The pool is bounded; tasks are queued when all workers are busy.
