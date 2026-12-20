@@ -28,7 +28,7 @@
 
 namespace fs = std::filesystem;
 
-static constexpr const char* VERSION = "1.2.01";
+static constexpr const char* VERSION = "1.3.00";
 
 static std::string diagnosticCodeFor(const std::string& message) {
     // Keep this mapping deterministic and category-based. The text is never
@@ -957,6 +957,7 @@ struct LoadedProject {
     bool netImported = false;
     bool httpImported = false;
     bool fsImported = false;
+    bool timeImported = false;
 };
 
 class ProjectLoader {
@@ -1043,6 +1044,24 @@ private:
                     const std::string function = imp.path.substr(4);
                     project_.stdFunctions.insert(function);
                     if (!imp.alias.empty()) project_.symbolAliases[imp.alias] = "std." + function;
+                }
+                continue;
+            }
+            if (imp.path == "time" || imp.path.rfind("time/", 0) == 0) {
+                project_.timeImported = true;
+                if (imp.path == "time") {
+                    if (imp.fromImport) {
+                        for (const auto& item : imp.names) {
+                            if (item.name != "sleep" && item.name != "delay" && item.name != "sleepMs")
+                                throw CompileError("unknown time function '" + item.name + "'", imp.line, imp.column);
+                            project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = "time." + item.name;
+                        }
+                    } else if (!imp.alias.empty()) project_.namespaceAliases[imp.alias] = "time";
+                } else if (!imp.alias.empty()) {
+                    const std::string function = imp.path.substr(5);
+                    if (function != "sleep" && function != "delay" && function != "sleepMs")
+                        throw CompileError("unknown time function '" + function + "'", imp.line, imp.column);
+                    project_.symbolAliases[imp.alias] = "time." + function;
                 }
                 continue;
             }
@@ -1593,6 +1612,14 @@ private:
             }
         }
         if (name == "open" && project_.fsImported) name = "fs.open";
+        if (name.rfind("time.", 0) == 0) {
+            if (!project_.timeImported)
+                fail("time module is not imported; add import time;", e->line, e->column);
+            const std::string method = name.substr(5);
+            if (method != "sleep" && method != "delay" && method != "sleepMs")
+                fail("unknown time function '" + method + "'", e->line, e->column);
+            name = "sleepMs"; // time durations are expressed in milliseconds.
+        }
         std::vector<Type> argTypes;
         for (const auto& arg : e->args) argTypes.push_back(checkExpr(arg));
 
