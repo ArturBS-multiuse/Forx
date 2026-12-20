@@ -229,6 +229,7 @@ Runs the builtin examples, the library examples (through `frx install`), and neg
 - [Libraries](docs/libraries.md)
 - [Memory model](docs/memory-model.md) · [Garbage collector](docs/garbage-collector.md) · [defer and trash](docs/defer-and-trash.md)
 - [Networking: net and net/http](docs/net.md)
+- [Time and sleep](docs/time.md) · [Strings and regular expressions](docs/string.md)
 - [Arrays and structs](docs/arrays-and-structs.md)
 - [Control flow, compare, and try/catch](docs/control-flow.md)
 - [Error table](docs/error-table.md)
