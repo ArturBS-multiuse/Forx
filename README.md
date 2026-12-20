@@ -1,4 +1,4 @@
-# Forx 1.2.01
+# Forx 1.3.00
 
 Forx is a small, statically compiled language with native Linux x86-64 and Windows x86-64 targets. It has a builtin core for printing, arrays, files, and networking, automatic memory management, and a library system that adds `math`, `os`, and `curl` on demand.
 
@@ -20,7 +20,7 @@ Forx is a **statically compiled** language that produces native x86-64 Linux exe
 2. It type-checks the program, folds constant expressions, simplifies control flow, and emits stack-based x86-64 assembly with peephole optimizations. It does not yet include global register allocation.
 3. The platform toolchain's assembler and linker produce a native binary that links against the Forx runtime libraries (GC, arrays, file system, networking, containers).
 4. Memory is managed by a **conservative mark-and-sweep garbage collector**. You do not call `malloc`/`free`. Arrays, strings, structs, and other managed objects are reclaimed automatically when they become unreachable. The `trash` statement drops a reference immediately; `defer` schedules cleanup at the end of a function.
-5. Builtin modules (`std`, `array`, `fs`, `container`, `net`, `net/http`, …) are always available. Optional libraries (`math`, `os`, and `curl`) are installed on demand via the `frx` tool from the ForxLibs repository. Libraries are implemented as a thin Forx interface (`main.fx` with `extern` declarations) plus a C implementation that is compiled and linked when you build the project.
+5. Builtin modules (`std`, `array`, `fs`, `container`, `net`, `net/http`, `time`, …) are always available. Optional libraries (`math`, `os`, and `curl`) are installed on demand via the `frx` tool from the ForxLibs repository. Libraries are implemented as a thin Forx interface (`main.fx` with `extern` declarations) plus a C implementation that is compiled and linked when you build the project.
 
 The project manager `frx` handles initialization, dependency installation, library sync, and environment checks (`frx doctor`).
 
@@ -29,7 +29,7 @@ The project manager `frx` handles initialization, dependency installation, libra
 - **Native output**: Compiles to real x86-64 machine code, with constant folding, specialized scalar comparisons, and local code-generation optimizations.
 - **Simple memory model**: Automatic garbage collection + optional early release with `trash`. No manual `free` for ordinary data.
 - **Small, focused language**: Easy to learn. Clear separation between builtin core and installable libraries.
-- **Practical standard library pieces**: File I/O, dynamic arrays, basic networking (sockets + minimal HTTP server), and optional math/os/curl modules.
+- **Practical standard library pieces**: File I/O, dynamic arrays, blocking time delays through the builtin `time` namespace, basic networking (sockets + minimal HTTP server), and optional math/os/curl modules.
 - **Fast iteration**: `forx run` / `frx run` compile and execute quickly for small programs.
 - **Open source**: MIT licensed.
 

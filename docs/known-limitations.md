@@ -11,3 +11,14 @@
 - **Diagnostics are compact.** Messages are hidden unless `FORX_VERBOSE=1`.
 - **Performance.** The code generator is simple; see [benchmark.md](benchmark.md).
 - **Legacy extension.** `.fg` source files are still accepted.
+
+
+## Forx 1.3.00 development status
+
+The builtin `time` namespace currently provides blocking millisecond delays through
+`time.sleep(milliseconds)`, `time.delay(milliseconds)`, and
+`time.sleepMs(milliseconds)`. These calls require `import time`.
+
+Native asynchronous execution (`async`/`await`), Promise values and continuations,
+contextual `self`, transformation masks, and the proposed `str`/regex builtin
+are not implemented by this foundation change and must not be treated as supported.

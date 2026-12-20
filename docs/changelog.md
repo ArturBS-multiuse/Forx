@@ -27,3 +27,12 @@
 - Add regression coverage for 12-byte stack layout, too-small reservations, the removed intrinsic,
   and the reversed `var type name` declaration order.
 - Update release documentation, CLI version, installer metadata, and examples.
+
+
+## 1.3.00 (development)
+
+- Introduce the builtin `time` namespace on Linux x86-64 and Windows x86-64.
+- Add millisecond-based blocking `sleep`, `delay`, and `sleepMs` entry points.
+- Add regression coverage for namespace imports and selective function aliases.
+- Async/await, Promise, masks, contextual `self`, and the `str`/regex builtin remain
+  planned work and are not included in this foundation change.
