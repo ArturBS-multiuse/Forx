@@ -24,7 +24,7 @@ lengths and slices use UTF-8 byte offsets; case conversion is ASCII-only. The re
 engine supports literals, dot, bracket classes/ranges, common escaped character
 classes, anchors, and greedy `*`, `+`, and `?` quantifiers. Groups, alternation,
 counted quantifiers, captures, lookarounds, backreferences, flags, and Unicode
-character properties are not implemented. Matching has a fixed step budget.
+character properties are not implemented. Patterns longer than 4,096 bytes are rejected, and matching has a fixed step budget.
 
 Native asynchronous execution (`async`/`await`), Promise/Future values and
 continuations, contextual `self`, transformation masks, and non-blocking

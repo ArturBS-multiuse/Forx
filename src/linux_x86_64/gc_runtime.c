@@ -657,6 +657,7 @@ static int forx_rx_find(const char *value, const char *pattern, size_t from,
                         const char **match_start, const char **match_end) {
     value = forx_string_safe(value);
     pattern = forx_string_safe(pattern);
+    if (strlen(pattern) > 4096) return 0;
     size_t length = strlen(value);
     if (from > length) return 0;
     int anchored = pattern[0] == '^';
@@ -693,8 +694,9 @@ char *forx_string_regex_replace(const char *value, const char *pattern, const ch
     value = forx_string_safe(value);
     replacement = forx_string_safe(replacement);
     size_t source_length = strlen(value), replacement_length = strlen(replacement);
+    if (replacement_length > SIZE_MAX - 16 ||
+        source_length > SIZE_MAX - replacement_length - 16) return NULL;
     size_t capacity = source_length + replacement_length + 16;
-    if (capacity < source_length) return NULL;
     char *buffer = (char *)malloc(capacity);
     if (!buffer) return NULL;
     size_t output_length = 0, cursor_offset = 0;

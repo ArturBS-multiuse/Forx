@@ -53,7 +53,7 @@ String operations use the current NUL-terminated string representation. Lengths 
 
 The regex engine supports literal bytes, `.`, bracket classes and ranges (for example `[a-z]`), negated classes (`[^0-9]`), the escapes `\\d`, `\\w`, `\\s` and their uppercase negations, escaped newline/carriage-return/tab, the `^` and `$` anchors, and greedy `*`, `+`, and `?` quantifiers.
 
-Groups, alternation, counted quantifiers, lookarounds, backreferences, flags, Unicode character properties, and capture extraction are not implemented. The engine applies a fixed matching-step budget; a pattern that exceeds the budget is treated as having no match. Invalid patterns also produce no match rather than a compiler diagnostic.
+Groups, alternation, counted quantifiers, lookarounds, backreferences, flags, Unicode character properties, and capture extraction are not implemented. Patterns longer than 4,096 bytes are rejected. The engine also applies a fixed matching-step budget; a pattern that exceeds the budget is treated as having no match. Invalid patterns also produce no match rather than a compiler diagnostic.
 
 ## Runtime and portability notes
 
