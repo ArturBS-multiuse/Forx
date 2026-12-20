@@ -2559,7 +2559,7 @@ private:
                 // and a surrounding try/catch handles the panic, scope cleanup must
                 // never interpret uninitialized stack bytes as a task handle.
                 if (s->expr && s->expr->type.base == "Future")
-                    text_ << "  mov QWORD PTR [rbp-" << off << "], 0\\n";
+                    text_ << "  mov QWORD PTR [rbp-" << off << "], 0\n";
                 if (s->expr) {
                     if (s->declaredType.base == "any" && s->expr->type.base != "any" && s->expr->type.base != "null") genAnyBox(s->expr);
                     else genExpr(s->expr);
