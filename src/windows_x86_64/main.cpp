@@ -1378,6 +1378,8 @@ public:
                 Type aliasType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
                 if (aliasType.base == stmt->name)
                     throw CompileError("type alias cannot refer to itself", stmt->line, stmt->column);
+                if (aliasType.base == "Future" && aliasType.futureInner && aliasType.futureInner->base == "Future")
+                    throw CompileError("nested promises are not supported, including through type aliases", stmt->line, stmt->column);
                 if (!knownTypeWithoutAliases(aliasType) || aliasType.base == "void")
                     throw CompileError("invalid type alias target '" + aliasType.str() + "'", stmt->line, stmt->column);
                 globalTypeAliases_[stmt->name] = aliasType;

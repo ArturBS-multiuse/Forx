@@ -1,6 +1,6 @@
 # Known limitations (Forx 1.3.00)
 
-- **Platform.** The prebuilt release targets Linux x86-64 only.
+- **Platform.** Native compiler/runtime targets are Linux x86-64 and Windows x86-64. Other operating systems and architectures are unsupported.
 - **Native code needs frx.** `forx run` and `forx build` on a file that imports a library do not compile the library's C sources. Use `frx run` or `frx build`.
 - **Garbage collection.** The collector is conservative and automatic. `trash` is the only manual release. A programmer-tunable "semi-automatic" mode is not implemented.
 - **Pointers.** Pointer safety is not verified; invalid use can corrupt memory.
