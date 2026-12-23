@@ -4859,7 +4859,7 @@ static std::string windowsAssembly(std::string assembly) {
                 "  movdqu xmm13, XMMWORD PTR [rsp+144]\n"
                 "  movdqu xmm14, XMMWORD PTR [rsp+160]\n"
                 "  movdqu xmm15, XMMWORD PTR [rsp+176]\n"
-                "  add rsp, 200\n  pop rsi\n  pop rdi\n  ret\n";
+                "  add rsp, 200\n  pop rsi\n  pop rdi\n  xor eax, eax\n  ret\n";
     return assembly;
 }
 #endif
