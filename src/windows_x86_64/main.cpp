@@ -4830,7 +4830,11 @@ static std::string windowsAssembly(std::string assembly) {
 
     // Windows CRT invokes main using the Microsoft x64 ABI; this thunk forwards
     // into the compiler's System V internal ABI entry point.
-    assembly += "\n.globl main\nmain:\n  sub rsp, 40\n  call __forx_main_sysv\n  add rsp, 40\n  ret\n";
+    // Windows x64 treats RDI and RSI as nonvolatile, while the internal
+    // System V entry point may clobber them. Preserve both across the ABI bridge.
+    // Entry RSP is 8 mod 16: two pushes keep that alignment, then 40 bytes
+    // provide shadow space and align RSP before the System V call.
+    assembly += "\n.globl main\nmain:\n  push rdi\n  push rsi\n  sub rsp, 40\n  call __forx_main_sysv\n  add rsp, 40\n  pop rsi\n  pop rdi\n  ret\n";
     return assembly;
 }
 #endif
