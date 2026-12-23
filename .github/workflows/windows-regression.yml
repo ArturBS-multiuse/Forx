@@ -119,6 +119,7 @@ jobs:
             fi
             if ! diff -u "tests/expected/$name.out" "windows-$name.out"; then failures=1; fi
           done
+          if [ "$failures" -ne 0 ]; then exit 1; fi
           for name in nested-promise nested-promise-alias; do
             if bin/windows_x86_64/forx.exe run "tests/negative/$name.fx" > /dev/null 2>&1; then
               echo "Expected $name to be rejected." >&2
