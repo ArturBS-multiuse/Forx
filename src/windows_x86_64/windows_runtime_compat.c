@@ -193,6 +193,12 @@ FORX_SYSV void forx_panic_exit(int code, const char *message, size_t length, int
     ExitProcess((UINT)exit_code);
 }
 
+/* Normal generated-program termination, after language defers and GC shutdown. */
+FORX_SYSV void forx_sysv_process_exit(int exit_code) {
+    fflush(NULL);
+    ExitProcess((UINT)exit_code);
+}
+
 /* WinSock wrappers are required because generated assembly uses the System V ABI. */
 static INIT_ONCE winsock_once = INIT_ONCE_STATIC_INIT;
 static BOOL CALLBACK initialize_winsock(PINIT_ONCE once, PVOID parameter, PVOID *context) {
