@@ -4830,11 +4830,36 @@ static std::string windowsAssembly(std::string assembly) {
 
     // Windows CRT invokes main using the Microsoft x64 ABI; this thunk forwards
     // into the compiler's System V internal ABI entry point.
-    // Windows x64 treats RDI and RSI as nonvolatile, while the internal
-    // System V entry point may clobber them. Preserve both across the ABI bridge.
-    // Entry RSP is 8 mod 16: two pushes keep that alignment, then 40 bytes
-    // provide shadow space and align RSP before the System V call.
-    assembly += "\n.globl main\nmain:\n  push rdi\n  push rsi\n  sub rsp, 40\n  call __forx_main_sysv\n  add rsp, 40\n  pop rsi\n  pop rdi\n  ret\n";
+    // The Windows x64 ABI preserves RDI, RSI, and XMM6-XMM15, but the
+    // internal System V entry point may clobber all of them. Preserve the full
+    // nonvolatile set across this assembly-only ABI boundary.
+    // Entry RSP is 8 mod 16. Two pushes retain that alignment; subtracting
+    // 200 bytes aligns RSP, reserves 32 bytes of Microsoft shadow space,
+    // 160 bytes for XMM6-XMM15, and 8 bytes of padding.
+    assembly += "\n.globl main\nmain:\n"
+                "  push rdi\n  push rsi\n  sub rsp, 200\n"
+                "  movdqu XMMWORD PTR [rsp+32], xmm6\n"
+                "  movdqu XMMWORD PTR [rsp+48], xmm7\n"
+                "  movdqu XMMWORD PTR [rsp+64], xmm8\n"
+                "  movdqu XMMWORD PTR [rsp+80], xmm9\n"
+                "  movdqu XMMWORD PTR [rsp+96], xmm10\n"
+                "  movdqu XMMWORD PTR [rsp+112], xmm11\n"
+                "  movdqu XMMWORD PTR [rsp+128], xmm12\n"
+                "  movdqu XMMWORD PTR [rsp+144], xmm13\n"
+                "  movdqu XMMWORD PTR [rsp+160], xmm14\n"
+                "  movdqu XMMWORD PTR [rsp+176], xmm15\n"
+                "  call __forx_main_sysv\n"
+                "  movdqu xmm6, XMMWORD PTR [rsp+32]\n"
+                "  movdqu xmm7, XMMWORD PTR [rsp+48]\n"
+                "  movdqu xmm8, XMMWORD PTR [rsp+64]\n"
+                "  movdqu xmm9, XMMWORD PTR [rsp+80]\n"
+                "  movdqu xmm10, XMMWORD PTR [rsp+96]\n"
+                "  movdqu xmm11, XMMWORD PTR [rsp+112]\n"
+                "  movdqu xmm12, XMMWORD PTR [rsp+128]\n"
+                "  movdqu xmm13, XMMWORD PTR [rsp+144]\n"
+                "  movdqu xmm14, XMMWORD PTR [rsp+160]\n"
+                "  movdqu xmm15, XMMWORD PTR [rsp+176]\n"
+                "  add rsp, 200\n  pop rsi\n  pop rdi\n  ret\n";
     return assembly;
 }
 #endif
