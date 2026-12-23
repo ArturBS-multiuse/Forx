@@ -97,17 +97,18 @@ static void execute_task(ForxTask *task) {
     if (task->cancel_requested) {
         void (FORX_SYSV *callback)(void) = task->callback;
         task->callback = NULL;
-        task->state = callback ? TASK_COMPLETING : TASK_CANCELLED;
-        if (!callback) pthread_cond_broadcast(&task->condition);
+        task->state = TASK_COMPLETING;
         pthread_mutex_unlock(&task->mutex);
         if (callback) {
+            if (forx_gc_worker_begin) forx_gc_worker_begin();
             callback();
-            pthread_mutex_lock(&task->mutex);
-            task->state = TASK_CANCELLED;
-            pthread_cond_broadcast(&task->condition);
-            pthread_mutex_unlock(&task->mutex);
+            if (forx_gc_worker_end) forx_gc_worker_end();
         }
         if (forx_gc_worker_leave) forx_gc_worker_leave();
+        pthread_mutex_lock(&task->mutex);
+        task->state = TASK_CANCELLED;
+        pthread_cond_broadcast(&task->condition);
+        pthread_mutex_unlock(&task->mutex);
         return;
     }
     task->state = TASK_RUNNING;
@@ -120,20 +121,22 @@ static void execute_task(ForxTask *task) {
     __atomic_store_n(&task->result, result, __ATOMIC_RELEASE);
     void (FORX_SYSV *callback)(void) = task->callback;
     task->callback = NULL;
-    task->state = callback ? TASK_COMPLETING : TASK_FINISHED;
-    if (!callback) pthread_cond_broadcast(&task->condition);
+    task->state = TASK_COMPLETING;
     pthread_mutex_unlock(&task->mutex);
-    if (callback) {
-        callback();
-        pthread_mutex_lock(&task->mutex);
-        task->state = TASK_FINISHED;
-        pthread_cond_broadcast(&task->condition);
-        pthread_mutex_unlock(&task->mutex);
-    }
+    if (callback) callback();
+
+    /*
+     * FINISHED is published only after worker-side GC bookkeeping. Await/release
+     * must not race worker_leave or begin collector shutdown prematurely.
+     */
     if (forx_gc_worker_end) forx_gc_worker_end();
     if (forx_gc_worker_leave) forx_gc_worker_leave();
-}
 
+    pthread_mutex_lock(&task->mutex);
+    task->state = TASK_FINISHED;
+    pthread_cond_broadcast(&task->condition);
+    pthread_mutex_unlock(&task->mutex);
+}
 static void wait_for_task_change(ForxTask *task) {
     struct timespec deadline;
     if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) {
