@@ -105,7 +105,12 @@ jobs:
         run: |
           set -eux
           for name in struct-methods derived-types; do
-            bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out"
+            if ! FORX_VERBOSE=1 bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out" 2> "windows-$name.err"; then
+              cat "windows-$name.err" >&2
+              cat "windows-$name.out" >&2
+              echo "Forx execution failed for $name." >&2
+              exit 1
+            fi
             diff -u "tests/expected/$name.out" "windows-$name.out"
           done
           for name in nested-promise nested-promise-alias; do
