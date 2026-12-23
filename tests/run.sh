@@ -111,7 +111,7 @@ else
 fi
 rm -f "$string_actual" "$string_error"
 
-# Native async functions, Future<T> values, nested awaits, and automatic task cleanup.
+# Native async functions, typed promises, float64 results, nested awaits, and cleanup.
 async_actual=$(mktemp)
 async_error=$(mktemp)
 if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/async.fx" > "$async_actual" 2> "$async_error"; then
@@ -126,6 +126,18 @@ else
   note_fail "async/await runtime"
 fi
 rm -f "$async_actual" "$async_error"
+
+# Struct methods, implicit self, async methods, and transparent derived type aliases.
+for name in struct-methods derived-types; do
+  actual=$(mktemp)
+  if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/$name.fx" > "$actual" 2>&1 && cmp -s "$actual" "$ROOT/tests/expected/$name.out"; then
+    note_pass
+  else
+    cat "$actual"
+    note_fail "$name regression"
+  fi
+  rm -f "$actual"
+done
 
 # A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
 layout_work=$(mktemp -d)

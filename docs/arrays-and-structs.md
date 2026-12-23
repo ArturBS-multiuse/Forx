@@ -70,3 +70,43 @@ with square {
 
 An aliased context does not promote its fields; access them through the alias (such as
 `p.x`). This avoids ambiguous field names while keeping the outer context's fields available.
+
+## Struct methods and self
+
+A struct can declare methods alongside its fields. Each method receives the instance
+as an implicit first parameter named `self`:
+
+```forx
+struct Point {
+    x int;
+    y int;
+
+    func translate(dx int, dy int) void {
+        self.x += dx;
+        self.y += dy;
+    }
+}
+
+var point Point;
+point.translate(3, 4);
+```
+
+Methods can be asynchronous as well. Their implicit receiver counts toward the
+six-parameter native calling limit.
+
+## Derived type aliases
+
+Use `type Name = ExistingType;` to create a transparent alias for an existing type.
+Aliases can refer to scalar types, arrays, structs, or promise types:
+
+```forx
+type UserId = int;
+type Labels = string[];
+type TaskResult = int:promisse;
+
+var id UserId = 42;
+```
+
+Aliases are resolved by the compiler and do not introduce a distinct nominal runtime
+representation. The earlier `var Name vartype = ExistingType;` declaration remains
+supported for compatibility.

@@ -1,6 +1,6 @@
 # Memory model
 
-Forx manages memory automatically. You do not allocate or free memory with library calls: arrays, structs, `any` boxes, string concatenation, and array growth are managed by the runtime and reclaimed by the garbage collector (see [garbage-collector.md](garbage-collector.md)).
+Forx manages memory automatically. You do not allocate or free memory with library calls: arrays, structs, `any` boxes, string concatenation, promise results, and array growth are managed by the runtime and reclaimed by the garbage collector (see [garbage-collector.md](garbage-collector.md)).
 
 ## Automatic by default
 

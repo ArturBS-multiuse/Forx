@@ -354,6 +354,16 @@ void forx_gc_worker_enter(void) {
 void forx_gc_worker_leave(void) {
     pthread_mutex_lock(&gc_mutex);
     if (gc_active_tasks > 0) --gc_active_tasks;
+    /*
+     * Collection is suspended while any worker task is queued or running.
+     * Once the final task exits, worker stack roots are no longer live, so
+     * worker-created allocations can be traced normally instead of pinned
+     * until process shutdown. Future results remain protected by registered roots.
+     */
+    if (gc_active_tasks == 0) {
+        for (ForxGcBlock *node = gc_blocks; node; node = node->next)
+            node->pinned = 0;
+    }
     pthread_mutex_unlock(&gc_mutex);
 }
 

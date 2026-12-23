@@ -8,6 +8,10 @@ Forx uses a conservative mark-and-sweep collector for memory the runtime allocat
 - Collection runs when the allocation threshold is reached. Unreachable managed objects are reclaimed.
 - Roots are the stack and the CPU registers saved at collection time, so values held in registers are kept alive.
 - Local managed references are cleared when their scope ends.
+- Worker-created objects are protected while any worker task is queued or running.
+  Once the final worker task exits, they return to normal tracing and can be reclaimed.
+- Completed async results remain visible through explicit GC roots for the lifetime
+  of their promise handles.
 
 ## Conservative means approximate
 
@@ -17,4 +21,7 @@ The collector cannot tell a pointer from an integer that happens to look like on
 
 You do not call the collector directly in Forx. `trash` releases a reference immediately, and clearing a variable lets the next collection reclaim its object. See [memory-model.md](memory-model.md).
 
-Known gaps are listed in [known-limitations.md](known-limitations.md).
+The collector remains conservative and does not scan arbitrary worker stacks while
+they are active. Collection is suspended during worker activity; worker allocations
+are unpinned only after the task count returns to zero. Known gaps are listed in
+[known-limitations.md](known-limitations.md).

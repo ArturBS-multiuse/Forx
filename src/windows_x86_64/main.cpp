@@ -105,7 +105,7 @@ struct Type {
     std::string str() const {
         std::string out;
         for (int i = 0; i < pointers; ++i) out += "*";
-        if (base == "Future" && futureInner) out += "Future<" + futureInner->str() + ">";
+        if (base == "Future" && futureInner) out += futureInner->str() + ":promisse";
         else out += base;
         for (int i = 0; i < dimensions(); ++i) out += "[]";
         return out;
@@ -322,8 +322,14 @@ struct Parameter {
     int symbol = -1;
 };
 
+struct Function;
 struct StructField { std::string name; Type type; size_t offset = 0; int line = 1, column = 1; };
-struct StructDef { std::string name; std::vector<StructField> fields; int line = 1, column = 1; };
+struct StructDef {
+    std::string name;
+    std::vector<StructField> fields;
+    std::vector<std::shared_ptr<Function>> methods;
+    int line = 1, column = 1;
+};
 
 struct Function {
     std::string name;
@@ -334,6 +340,7 @@ struct Function {
     bool hasValueReturn = false;
     bool isExtern = false;
     bool isAsync = false;
+    std::string methodOwner;
     std::string externalSymbol;
     std::vector<StmtPtr> body;
     std::vector<int> symbols;
@@ -391,8 +398,12 @@ public:
                 }
                 consumeImportTerminator();
                 p.imports.push_back(std::move(imp));
+            } else if (match("type")) {
+                p.statements.push_back(parseTypeAlias(previous()));
             } else if (match("struct")) {
-                p.structs.push_back(parseStruct(previous()));
+                auto definition = parseStruct(previous());
+                for (const auto& method : definition.methods) p.functions.push_back(method);
+                p.structs.push_back(std::move(definition));
             } else if (match("extern")) {
                 consume("func", "expected 'func' after 'extern'");
                 p.functions.push_back(parseFunction(previous(), true));
@@ -470,19 +481,60 @@ private:
             t.array = true;
             ++t.arrayDepth;
         }
+        if (match(":")) {
+            if (!match("promisse")) error("expected 'promisse' after ':' in promise type");
+            if (t.base == "Future") error("nested promises are not supported");
+            Type resultType = std::move(t);
+            t = Type{"Future", 0};
+            t.futureInner = std::make_shared<Type>(std::move(resultType));
+        }
         return t;
+    }
+
+    StmtPtr parseTypeAlias(const Token& start) {
+        if (!checkKind(Token::Identifier)) error("expected a name after 'type'");
+        auto alias = std::make_shared<Stmt>();
+        alias->kind = Stmt::TypeAliasDecl;
+        alias->name = advance().text;
+        alias->line = start.line;
+        alias->column = start.column;
+        consume("=", "expected '=' in type declaration");
+        alias->declaredType = parseType();
+        alias->hasDeclaredType = true;
+        consume(";", "expected ';' after type declaration");
+        return alias;
     }
 
     StructDef parseStruct(const Token& start) {
         if (!checkKind(Token::Identifier)) error("expected struct name");
         StructDef def; def.name = advance().text; def.line = start.line; def.column = start.column;
         consume("{", "expected '{' after struct name");
+        auto addMethod = [&](const Token& methodStart, bool isAsync) {
+            auto method = parseFunction(methodStart, false, isAsync);
+            method->methodOwner = def.name;
+            Parameter selfParameter;
+            selfParameter.name = "self";
+            selfParameter.type.base = def.name;
+            method->params.insert(method->params.begin(), std::move(selfParameter));
+            def.methods.push_back(std::move(method));
+            match(";");
+        };
         while (!check("}") && !checkEnd()) {
-            if (!checkKind(Token::Identifier)) error("expected struct field name");
+            if (match("async")) {
+                Token methodStart = previous();
+                consume("func", "expected 'func' after 'async' in struct method");
+                addMethod(methodStart, true);
+                continue;
+            }
+            if (match("func")) {
+                addMethod(previous(), false);
+                continue;
+            }
+            if (!checkKind(Token::Identifier)) error("expected a struct field or method");
             Token field = advance();
             StructField f; f.name = field.text; f.line = field.line; f.column = field.column;
             f.type = parseType();
-            if (f.type.base == "Future") error("struct fields cannot contain Future handles");
+            if (f.type.base == "Future") error("struct fields cannot contain promise handles");
             if (f.type.base == "void" && !f.type.array && f.type.pointers == 0) error("struct fields cannot have type void");
             consume(";", "expected ';' after struct field");
             def.fields.push_back(std::move(f));
@@ -1275,8 +1327,12 @@ private:
         }
 
         visiting_.erase(key);
-        if (!isRoot && !program->statements.empty())
-            throw CompileError("imported modules may contain function declarations only", program->statements.front()->line, program->statements.front()->column);
+        if (!isRoot) {
+            for (const auto& statement : program->statements) {
+                if (statement->kind != Stmt::TypeAliasDecl)
+                    throw CompileError("imported modules may contain function and type declarations only", statement->line, statement->column);
+            }
+        }
         project_.ordered.push_back(program);
         return program;
     }
@@ -1289,19 +1345,13 @@ public:
     explicit SemanticAnalyzer(LoadedProject& project) : project_(project) {}
 
     void analyze() {
-        if (project_.root) {
-            for (const auto& stmt : project_.root->statements) {
-                if (stmt->kind == Stmt::TypeAliasDecl) {
-                    if (globalTypeAliases_.count(stmt->name))
-                        throw CompileError("duplicate vartype alias '" + stmt->name + "'", stmt->line, stmt->column);
-                    Type aliasType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
-                    bool declaredStruct = false;
-                    for (const auto& sourceProgram : project_.ordered)
-                        for (const auto& def : sourceProgram->structs) declaredStruct = declaredStruct || def.name == aliasType.base;
-                    if ((!knownTypeWithoutAliases(aliasType) && !declaredStruct) || aliasType.base == "void")
-                        throw CompileError("invalid vartype target '" + aliasType.str() + "'", stmt->line, stmt->column);
-                    globalTypeAliases_[stmt->name] = aliasType;
-                }
+        // Register all aliases before resolving them, so forward references work.
+        for (const auto& sourceProgram : project_.ordered) {
+            for (const auto& stmt : sourceProgram->statements) {
+                if (stmt->kind != Stmt::TypeAliasDecl) continue;
+                if (globalTypeAliases_.count(stmt->name))
+                    throw CompileError("duplicate type alias '" + stmt->name + "'", stmt->line, stmt->column);
+                globalTypeAliases_[stmt->name] = stmt->declaredType;
             }
         }
         for (const auto& program : project_.ordered) {
@@ -1312,12 +1362,25 @@ public:
                 std::unordered_set<std::string> names;
                 size_t offset = 0;
                 for (auto& field : layout.fields) {
+                    if (field.type.base == "Future")
+                        throw CompileError("struct fields cannot contain promise handles", field.line, field.column);
                     if (!names.insert(field.name).second) throw CompileError("duplicate field '" + field.name + "'", field.line, field.column);
                     if (field.type.base == "void" && !field.type.array && field.type.pointers == 0)
                         throw CompileError("struct field cannot have type void", field.line, field.column);
                     field.offset = offset; offset += 8;
                 }
                 structs_[layout.name] = std::move(layout);
+            }
+        }
+        for (const auto& sourceProgram : project_.ordered) {
+            for (const auto& stmt : sourceProgram->statements) {
+                if (stmt->kind != Stmt::TypeAliasDecl) continue;
+                Type aliasType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
+                if (aliasType.base == stmt->name)
+                    throw CompileError("type alias cannot refer to itself", stmt->line, stmt->column);
+                if (!knownTypeWithoutAliases(aliasType) || aliasType.base == "void")
+                    throw CompileError("invalid type alias target '" + aliasType.str() + "'", stmt->line, stmt->column);
+                globalTypeAliases_[stmt->name] = aliasType;
             }
         }
         for (const auto& pair : structs_) {
@@ -1398,7 +1461,8 @@ private:
     int loopDepth_ = 0;
 
     std::string functionKey(const Function& fn) const {
-        return fn.module.empty() ? fn.name : fn.module + "." + fn.name;
+        const std::string scopedName = fn.methodOwner.empty() ? fn.name : fn.methodOwner + "." + fn.name;
+        return fn.module.empty() ? scopedName : fn.module + "." + scopedName;
     }
     [[noreturn]] void fail(const std::string& message, int line, int column) const {
         throw CompileError(message, line, column);
@@ -1506,12 +1570,8 @@ private:
             if (fn->isExtern) fail("external functions cannot be async", fn->line, fn->column);
             if (!fn->explicitReturnType)
                 fail("async functions require an explicit return type", fn->line, fn->column);
-            if (fn->returnType.base == "Future" ||
-                (fn->returnType.base == "float64" && fn->returnType.pointers == 0 && !fn->returnType.array))
-                fail("async functions cannot return Future or scalar float64 values in this release", fn->line, fn->column);
-            for (const auto& param : fn->params)
-                if (param.type.base == "float64" && param.type.pointers == 0 && !param.type.array)
-                    fail("async function parameters cannot use scalar float64 in this release", fn->line, fn->column);
+            if (fn->returnType.base == "Future")
+                fail("async functions cannot return a promise type", fn->line, fn->column);
         }
         if (fn->isExtern) {
             auto ffiSafe = [](const Type& t) {
@@ -2017,6 +2077,40 @@ private:
             return e->type;
         }
 
+        bool structMethodCall = false;
+        std::string structMethodName;
+        const size_t methodDot = name.rfind('.');
+        if (methodDot != std::string::npos && name.find('.') == methodDot) {
+            const std::string receiverName = name.substr(0, methodDot);
+            const std::string methodName = name.substr(methodDot + 1);
+            SymbolInfo* receiver = findSymbol(receiverName);
+            if (receiver && receiver->type.pointers == 0 && !receiver->type.array &&
+                structs_.count(receiver->type.base) != 0) {
+                std::string methodKey;
+                for (const auto& candidate : functions_) {
+                    const Function& method = *candidate.second;
+                    if (method.methodOwner == receiver->type.base && method.name == methodName) {
+                        methodKey = candidate.first;
+                        break;
+                    }
+                }
+                if (!methodKey.empty()) {
+                    auto receiverExpr = std::make_shared<Expr>();
+                    receiverExpr->kind = Expr::Name;
+                    receiverExpr->text = receiverName;
+                    receiverExpr->symbol = receiver->id;
+                    receiverExpr->type = receiver->type;
+                    receiverExpr->line = e->line;
+                    receiverExpr->column = e->column;
+                    e->args.insert(e->args.begin(), receiverExpr);
+                    argTypes.insert(argTypes.begin(), receiver->type);
+                    name = methodKey;
+                    structMethodCall = true;
+                    structMethodName = methodName;
+                }
+            }
+        }
+
         std::string resolved;
         if (name.find('.') != std::string::npos) {
             resolved = name;
@@ -2031,8 +2125,9 @@ private:
             auto dot = resolved.find('.');
             std::string mod = resolved.substr(0, dot);
             auto selection = project_.selectiveImports.find(mod);
-            if (!project_.fullImports.count(mod) && selection != project_.selectiveImports.end() && !selection->second.empty() && !selection->second.count(resolved.substr(dot + 1)))
-                fail("function '" + resolved + "' was not imported; import '" + mod + "/" + resolved.substr(dot + 1) + "' or the whole module", e->line, e->column);
+            const std::string importedName = structMethodCall ? structMethodName : resolved.substr(dot + 1);
+            if (!project_.fullImports.count(mod) && selection != project_.selectiveImports.end() && !selection->second.empty() && !selection->second.count(importedName))
+                fail("function '" + resolved + "' was not imported; import '" + mod + "/" + importedName + "' or the whole module", e->line, e->column);
         }
         const auto& fn = *found->second;
         for (const Type& argType : argTypes)
@@ -2138,7 +2233,7 @@ private:
             }
             case Stmt::TypeAliasDecl:
                 if (inFunction_ || scopes_.size() > 1)
-                    fail("vartype aliases must be declared at top level", s->line, s->column);
+                    fail("type aliases must be declared at top level", s->line, s->column);
                 // Top-level aliases are registered before semantic analysis so they are available to functions.
                 break;
             case Stmt::Assign: {
@@ -2520,7 +2615,9 @@ private:
         activeTryHandlerSymbols_.clear();
         activeScopeSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
-        const std::string label = functionLabel(fn.module.empty() ? fn.name : fn.module + "." + fn.name);
+        const std::string scopedName = fn.methodOwner.empty() ? fn.name : fn.methodOwner + "." + fn.name;
+        const std::string qualifiedName = fn.module.empty() ? scopedName : fn.module + "." + scopedName;
+        const std::string label = functionLabel(qualifiedName);
         returnLabel_ = newLabel("return");
         text_ << ".globl " << label << "\n.type " << label << ", @function\n" << label << ":\n";
         text_ << "  push rbp\n  mov rbp, rsp\n";

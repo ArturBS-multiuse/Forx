@@ -1,10 +1,11 @@
-# Async Functions and Await
+# Async Functions and Promises
 
-Forx 1.3.00 supports native asynchronous functions on Linux x86-64 and Windows x86-64. Async functions are scheduled on the existing bounded worker pool and return a typed `Future<T>` handle.
+Forx supports native asynchronous functions on Linux x86-64 and Windows x86-64. Async
+functions run on the bounded native worker pool and return a typed promise handle.
 
 ## Declaring an async function
 
-Use `async func` followed by an explicit return type:
+Use `async func` followed by an explicit result type:
 
 ```forx
 import time;
@@ -15,35 +16,43 @@ async func calculate(left int, right int) int {
 }
 ```
 
-Calling an async function starts the task and immediately returns a `Future<T>`:
+Calling an async function schedules its work immediately and returns a promise. The
+canonical type syntax puts the result type first:
 
 ```forx
 import std;
 
-var first Future<int> = calculate(20, 22);
-var second Future<int> = calculate(1, 41);
+var first int:promisse = calculate(20, 22);
+var second int:promisse = calculate(1, 41);
 
-// Both tasks have already been scheduled before either result is awaited.
+// Both tasks have been scheduled before either result is awaited.
 std.println(await first);
 std.println(await second);
 ```
 
-The result type is retained by the Future handle. `Future<void>` is supported for asynchronous functions that do not return a value.
+`T:promisse` means a promise that eventually produces a value of type `T`.
+`void:promisse` represents a task with no result. The older `Future<T>` spelling is
+still accepted for source compatibility, but new code should use `T:promisse`.
+
+Scalar `float64` arguments and return values use the same bit-preserving internal
+calling convention as ordinary Forx functions.
 
 ## Awaiting a result
 
-`await` is a prefix expression. It accepts a Future value and evaluates to its declared result type:
+`await` accepts a promise and evaluates to its result type:
 
 ```forx
 async func fetchLabel() string {
     return "ready";
 }
 
-var label Future<string> = fetchLabel();
+var label string:promisse = fetchLabel();
 std.println(await label);
 ```
 
-Awaiting a Future blocks the current thread until that task completes. It does not suspend and resume the current function on an event loop. Multiple tasks can make progress concurrently while the caller waits.
+Awaiting currently blocks the calling thread until the task completes. It does not
+suspend and resume the current function on an event loop. Other queued tasks continue
+running concurrently.
 
 An async function can await another async function:
 
@@ -53,37 +62,77 @@ async func inner() int {
 }
 
 async func outer() int {
-    var result Future<int> = inner();
+    var result int:promisse = inner();
     return await result;
 }
 
 std.println(await outer());
 ```
 
-Worker threads cooperatively execute queued work while awaiting nested tasks. This prevents a pool of workers from deadlocking solely because all workers are waiting for child tasks.
+Worker threads cooperatively execute queued work while waiting for nested tasks, so
+workers do not deadlock solely because they are all awaiting child tasks.
 
-## Future ownership and cleanup
+## Struct methods and self
 
-A Future is a single-use task handle:
-- Initialize a `Future<T>` variable directly from an async function call.
+Structs may define regular or async methods. The compiler supplies the receiver as the
+first parameter, named `self`:
+
+```forx
+struct Counter {
+    value int;
+
+    func add(delta int) int {
+        self.value += delta;
+        return self.value;
+    }
+
+    async func addLater(delta int) int {
+        self.value += delta;
+        return self.value;
+    }
+}
+
+var counter Counter;
+counter.value = 10;
+std.println(counter.add(5));
+
+var pending int:promisse = counter.addLater(7);
+std.println(await pending);
+```
+
+The receiver is evaluated once and retained as a normal argument for the duration of
+the call. Async methods use the same ownership rules as async functions.
+
+## Promise ownership and cleanup
+
+Promise handles are single-use task handles:
+- Initialize a promise variable directly from an async function call.
 - Await it at most once.
-- Do not copy or alias it, pass it as an argument, store it in a struct, or box it into `any`.
+- Do not copy or alias it, pass it as an argument, store it in a struct, or box it into
+  `any`.
 - Do not discard an async call result as a standalone expression.
 
-If a Future leaves its containing scope without being awaited, Forx waits for the task and releases its native handle during scope cleanup. This avoids leaking task handles and keeps the result rooted in the garbage collector for the lifetime of the Future.
+An unawaited promise is joined and released automatically when its containing scope
+exits. The task result is registered as a GC root until its handle is consumed or
+cleaned up, keeping managed results such as strings alive.
 
-The task result is registered as a GC root until the Future handle is consumed or cleaned up. Managed results such as strings therefore remain alive between task completion and `await`.
+## Runtime and remaining limits
 
-The current conservative collector does not scan worker-thread stacks. To avoid reclaiming live worker data, allocations made on worker threads are pinned and retained until process shutdown. Keep allocation-heavy asynchronous work bounded; long-running programs that allocate heavily inside async tasks can grow their retained heap.
+- Async work uses a bounded four-worker pool. Functions support up to six total
+  parameters, including the implicit `self` parameter for methods.
+- Await is blocking. There is no event-loop coroutine suspension, promise chaining,
+  cancellation API, async file/network I/O, or non-blocking `time.sleepAsync`.
+- Promise handles remain local, single-owner values; they cannot be passed between
+  functions or stored in struct fields.
+- A promise cannot resolve to another promise.
+- Runtime traps that escape an async function are not converted into an error result.
+  Catch expected errors inside the async function with `try/catch`.
 
-## Runtime model and current limits
+Allocations made on worker threads are protected from collection while any worker
+task is queued or running. When the final task exits, those allocations become
+collectible again; completed promise results remain protected by their registered GC
+roots. A continuously busy worker pool can therefore defer reclamation until it becomes
+idle, but worker allocations are no longer pinned until process shutdown.
 
-- Async calls use the existing four-worker native task pool. The pool is bounded; tasks are queued when all workers are busy.
-- Function calls support up to six arguments, matching the existing container runtime ABI.
-- Scalar `float64` async parameters and return values are not supported yet. Integer-like values, booleans, strings, pointers, and supported handles use the worker calling convention.
-- Async functions require explicit return types. Nested `Future<Future<T>>` values are not supported.
-- Future handles are local single-owner values; they cannot be passed between functions.
-- Await is blocking. There is no event-loop scheduler, Promise chaining, cancellation API, async file/network I/O, or `time.sleepAsync`.
-- Runtime traps that escape an async function are not converted into a Future error value. Use `try/catch` inside the async function for failures that must be handled there.
-
-Async execution is available without an additional import. The compiler links the native container runtime automatically when an async function is called.
+Async execution is available without an extra import. The compiler links the native
+container runtime automatically when an async function is called.

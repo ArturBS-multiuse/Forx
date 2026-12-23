@@ -26,18 +26,23 @@ classes, anchors, and greedy `*`, `+`, and `?` quantifiers. Groups, alternation,
 counted quantifiers, captures, lookarounds, backreferences, flags, and Unicode
 character properties are not implemented. Patterns longer than 4,096 bytes are rejected, and matching has a fixed step budget.
 
-Native `async func`, typed `Future<T>`, and `await` are implemented using the
-existing four-worker task pool. A Future is single-use; unawaited Futures are
+Native `async func`, typed `T:promisse`, and `await` are implemented using the
+four-worker task pool. Promise handles are single-use; unawaited handles are
 joined and released when their containing scope exits. `await` blocks the
-current thread until the result is ready. Promise chaining, cancellation,
-async I/O, and non-blocking `time.sleepAsync` are not implemented. Async
-functions require explicit return types and currently reject scalar
-`float64` parameters and return values. Future values cannot be copied,
-aliased, passed as arguments, stored in structs, or boxed into `any`.
-Runtime traps that escape an async function are not converted into a
-Future error value; handle expected failures inside the async function.
-The conservative collector does not scan worker stacks, so allocations made
-by async/container workers are pinned until process shutdown. Allocation-heavy
-long-running tasks can therefore increase retained memory.
+current thread until the result is ready. Async scalar `float64` parameters
+and return values are supported. Promise chaining, cancellation, async I/O,
+and non-blocking `time.sleepAsync` are not implemented. Promise handles
+cannot be copied, aliased, passed as arguments, stored in structs, or boxed
+into `any`. Runtime traps that escape an async function are not converted
+into a promise error value; handle expected failures inside the async function.
 
-Context-sensitive `self` and transformation masks remain planned work.
+Worker allocations are protected while at least one task is queued or running.
+When the pool becomes idle, those objects become eligible for ordinary GC
+tracing; completed task results remain rooted until their promise handles are
+released. This avoids permanently pinning allocations made on worker threads.
+
+Struct methods with implicit `self` and transparent derived type aliases are
+supported. Transformation masks remain undefined in the language specification:
+the repository contains no grammar, transformation rules, or examples from
+which to implement a compatible feature. They are intentionally not conflated
+with bitwise masks.
