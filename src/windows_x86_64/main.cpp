@@ -2663,6 +2663,8 @@ private:
         emitClearCurrentSymbols();
         emitCall("forx_gc_shutdown");
         emitPop("rax");
+        // Successful program exit is independent of values returned by cleanup helpers.
+        text_ << "  xor eax, eax\n";
         text_ << "  leave\n  ret\n.size __forx_main_sysv, .-__forx_main_sysv\n";
     }
 

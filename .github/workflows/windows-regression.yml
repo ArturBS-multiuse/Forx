@@ -104,21 +104,11 @@ jobs:
       - name: Compile and run struct method and derived type regressions on Windows
         run: |
           set -eux
-          bin/windows_x86_64/forx.exe build tests/struct-methods.fx -o windows-struct-methods.exe --emit-asm
-          grep -n -A120 -B8 '__forx_main_sysv:' windows-struct-methods.exe.s
-          set +e
-          ./windows-struct-methods.exe > windows-struct-methods.out 2> windows-struct-methods.err
-          status=$?
-          set -e
-          echo "struct-methods native exit status: $status"
-          cat windows-struct-methods.err >&2
-          cat windows-struct-methods.out
-          if [ "$status" -ne 0 ]; then exit "$status"; fi
-          diff -u tests/expected/struct-methods.out windows-struct-methods.out
-          for name in derived-types; do
+          for name in struct-methods derived-types; do
             if ! FORX_VERBOSE=1 bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out" 2> "windows-$name.err"; then
               cat "windows-$name.err" >&2
               cat "windows-$name.out" >&2
+              echo "Forx execution failed for $name." >&2
               exit 1
             fi
             diff -u "tests/expected/$name.out" "windows-$name.out"
