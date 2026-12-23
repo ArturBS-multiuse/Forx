@@ -127,8 +127,8 @@ else
 fi
 rm -f "$async_actual" "$async_error"
 
-# Struct methods, implicit self, async methods, and transparent derived type aliases.
-for name in struct-methods derived-types; do
+# Struct methods, implicit self, and transparent derived type aliases.
+for name in struct-methods struct-methods-sync struct-methods-async derived-types; do
   actual=$(mktemp)
   if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/$name.fx" > "$actual" 2>&1 && cmp -s "$actual" "$ROOT/tests/expected/$name.out"; then
     note_pass

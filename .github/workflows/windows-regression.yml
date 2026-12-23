@@ -104,13 +104,15 @@ jobs:
       - name: Compile and run struct method and derived type regressions on Windows
         run: |
           set -eux
-          for name in struct-methods derived-types; do
-            if ! FORX_VERBOSE=1 bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out" 2> "windows-$name.err"; then
-              cat "windows-$name.err" >&2
-              cat "windows-$name.out" >&2
-              echo "Forx execution failed for $name." >&2
-              exit 1
-            fi
+          for name in struct-methods-sync struct-methods-async struct-methods derived-types; do
+            set +e
+            FORX_VERBOSE=1 bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out" 2> "windows-$name.err"
+            status=$?
+            set -e
+            echo "$name exit status: $status"
+            cat "windows-$name.err" >&2
+            cat "windows-$name.out"
+            if [ "$status" -ne 0 ]; then exit "$status"; fi
             diff -u "tests/expected/$name.out" "windows-$name.out"
           done
           for name in nested-promise nested-promise-alias; do
