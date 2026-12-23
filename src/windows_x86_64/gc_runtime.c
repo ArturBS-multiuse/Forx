@@ -45,6 +45,7 @@ typedef struct ForxGcBlock {
     size_t size;
     unsigned marked : 1;
     unsigned pinned : 1;
+    unsigned worker_pinned : 1;
     unsigned metadata_dynamic : 1;
     struct ForxGcBlock *next;
     struct ForxGcBlock *free_next;
@@ -61,6 +62,7 @@ static size_t gc_live_bytes;
 static size_t gc_live_objects;
 static size_t gc_threshold = FORX_GC_INITIAL_THRESHOLD;
 static size_t gc_active_tasks;
+static _Thread_local unsigned gc_worker_depth;
 static int gc_initialized;
 
 int forx_gc_add_root(const uintptr_t *slot) {
@@ -126,6 +128,7 @@ static void gc_recycle_record_locked(ForxGcBlock *node) {
         node->size = 0;
         node->marked = 0;
         node->pinned = 0;
+        node->worker_pinned = 0;
         node->free_next = gc_free_blocks;
         gc_free_blocks = node;
     }
@@ -285,6 +288,7 @@ void *forx_gc_alloc(size_t size) {
     node->base = ptr;
     node->size = size;
     node->pinned = gc_is_main_thread() ? 0u : 1u;
+    node->worker_pinned = gc_worker_depth != 0;
     node->next = gc_blocks;
     gc_blocks = node;
     gc_live_bytes += size;
@@ -351,6 +355,15 @@ void forx_gc_worker_enter(void) {
     pthread_mutex_unlock(&gc_mutex);
 }
 
+/* Called only while user code for a Forx task is executing on a worker. */
+void forx_gc_worker_begin(void) {
+    ++gc_worker_depth;
+}
+
+void forx_gc_worker_end(void) {
+    if (gc_worker_depth != 0) --gc_worker_depth;
+}
+
 void forx_gc_worker_leave(void) {
     pthread_mutex_lock(&gc_mutex);
     if (gc_active_tasks > 0) --gc_active_tasks;
@@ -361,8 +374,12 @@ void forx_gc_worker_leave(void) {
      * until process shutdown. Future results remain protected by registered roots.
      */
     if (gc_active_tasks == 0) {
-        for (ForxGcBlock *node = gc_blocks; node; node = node->next)
-            node->pinned = 0;
+        for (ForxGcBlock *node = gc_blocks; node; node = node->next) {
+            if (node->worker_pinned) {
+                node->pinned = 0;
+                node->worker_pinned = 0;
+            }
+        }
     }
     pthread_mutex_unlock(&gc_mutex);
 }

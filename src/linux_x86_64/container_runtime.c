@@ -7,11 +7,15 @@
 
 #if defined(__GNUC__) || defined(__clang__)
 extern void forx_gc_worker_enter(void) __attribute__((weak));
+extern void forx_gc_worker_begin(void) __attribute__((weak));
+extern void forx_gc_worker_end(void) __attribute__((weak));
 extern void forx_gc_worker_leave(void) __attribute__((weak));
 extern int forx_gc_add_root(const uintptr_t *slot) __attribute__((weak));
 extern void forx_gc_remove_root(const uintptr_t *slot) __attribute__((weak));
 #else
 extern void forx_gc_worker_enter(void);
+extern void forx_gc_worker_begin(void);
+extern void forx_gc_worker_end(void);
 extern void forx_gc_worker_leave(void);
 #endif
 
@@ -108,6 +112,7 @@ static void execute_task(ForxTask *task) {
     task->state = TASK_RUNNING;
     pthread_mutex_unlock(&task->mutex);
 
+    if (forx_gc_worker_begin) forx_gc_worker_begin();
     uint64_t result = invoke_function(task);
 
     pthread_mutex_lock(&task->mutex);
@@ -124,6 +129,7 @@ static void execute_task(ForxTask *task) {
         pthread_cond_broadcast(&task->condition);
         pthread_mutex_unlock(&task->mutex);
     }
+    if (forx_gc_worker_end) forx_gc_worker_end();
     if (forx_gc_worker_leave) forx_gc_worker_leave();
 }
 
