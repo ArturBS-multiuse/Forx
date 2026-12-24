@@ -121,6 +121,15 @@ jobs:
             fi
           done
 
+      - name: Run five progressive language integration programs on Windows
+        run: |
+          set -eux
+          for name in suite-01-foundations suite-02-control-errors suite-03-arrays-strings-masks suite-04-structs-files-modules suite-05-concurrency-network; do
+            bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out"
+            diff -u "tests/expected/$name.out" "windows-$name.out"
+          done
+          rm -f tests/.forx-suite-file.tmp
+
       - name: Compile and run struct method and derived type regressions on Windows
         run: |
           set -eux

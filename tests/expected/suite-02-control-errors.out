@@ -1,0 +1,15 @@
+0
+42
+1
+3
+4
+0
+2
+3
+matched ready
+matched fallback
+defer:cleanup
+caught E045
+defer:cleanup
+caught with E045
+18
