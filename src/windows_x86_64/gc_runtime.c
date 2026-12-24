@@ -599,6 +599,57 @@ char *forx_string_replace(const char *value, const char *old_text, const char *n
     return result;
 }
 
+/* String-to-array helpers used by the builtin str module. Dynamic arrays
+ * store their element count in the 8-byte header immediately before data. */
+static void **forx_string_array_allocate(size_t count) {
+    if (count > (SIZE_MAX / sizeof(uintptr_t)) - 1) return NULL;
+    uintptr_t *storage = (uintptr_t *)forx_gc_calloc(count + 1, sizeof(uintptr_t));
+    if (!storage) return NULL;
+    storage[0] = (uintptr_t)count;
+    return (void **)(storage + 1);
+}
+
+FORX_SYSV char **forx_string_split_all_chars(const char *value) {
+    value = forx_string_safe(value);
+    const size_t length = strlen(value);
+    char **items = (char **)forx_string_array_allocate(length);
+    if (!items && length != 0) return NULL;
+    for (size_t i = 0; i < length; ++i) {
+        char *character = (char *)forx_gc_alloc(2);
+        if (!character) return NULL;
+        character[0] = value[i];
+        character[1] = '\0';
+        items[i] = character;
+    }
+    return items;
+}
+
+/* str.split uses LF as the line separator, preserves empty lines, and accepts
+ * CRLF input by excluding the CR immediately before each LF. */
+FORX_SYSV char **forx_string_split(const char *value) {
+    value = forx_string_safe(value);
+    const size_t length = strlen(value);
+    size_t count = 1;
+    for (size_t i = 0; i < length; ++i)
+        if (value[i] == '\n') ++count;
+    char **items = (char **)forx_string_array_allocate(count);
+    if (!items) return NULL;
+    size_t item = 0, begin = 0;
+    for (size_t i = 0; i <= length; ++i) {
+        if (i != length && value[i] != '\n') continue;
+        size_t end = i;
+        if (end > begin && value[end - 1] == '\r') --end;
+        const size_t partLength = end - begin;
+        char *line = (char *)forx_gc_alloc(partLength + 1);
+        if (!line) return NULL;
+        if (partLength) memcpy(line, value + begin, partLength);
+        line[partLength] = '\0';
+        items[item++] = line;
+        begin = i + 1;
+    }
+    return items;
+}
+
 /* The regex subset is deliberately deterministic and bounded: literals,
  * escaped character classes (\\d, \\w, \\s and uppercase negations), dot,
  * bracket classes/ranges, ^/$ anchors, and greedy *, +, ? quantifiers.

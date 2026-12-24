@@ -40,5 +40,8 @@
 - Add implicit struct-method receivers through `self`, transparent `type Name = ExistingType;` aliases, and scalar `float64` async arguments/results.
 - Root completed asynchronous results in the garbage collector; make worker allocations collectible again when the task pool becomes idle.
 - Support namespace aliases and selective imports for both string modules.
+- Add inline transformation masks and reusable mask types; masks bind `self` to an input value evaluated once.
+- Allow masks to transform values produced by `await`, with promise handles still consumed linearly.
+- Add the builtin `str` module with byte-oriented `splitAllChars` and newline-oriented `split` operations.
 - Add Linux and Windows regression coverage for time, string, regex, async/await, and compile-time errors.
 - Promise chaining, cancellation, async I/O, transformation masks, and advanced regex constructs remain unsupported.
