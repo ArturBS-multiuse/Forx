@@ -277,6 +277,8 @@ struct Stmt {
     Type declaredType;
     bool hasDeclaredType = false;
     int64_t requestedStorageBytes = 0;
+    ExprPtr maskExpr;
+    int maskInputSymbol = -1;
     bool boxAnyReturn = false;
     int symbol = -1;
     int withSymbol = -1;
@@ -450,7 +452,7 @@ private:
         error("expected ';' or a new line after import");
     }
 
-    Type parseType() {
+    Type parseType(ExprPtr* maskExpr = nullptr) {
         Type t;
         while (match("*")) ++t.pointers;
         if (!checkKind(Token::Identifier)) error("expected a type name");
@@ -470,11 +472,16 @@ private:
             ++t.arrayDepth;
         }
         if (match(":")) {
-            if (!match("promisse")) error("expected 'promisse' after ':' in promise type");
-            if (t.base == "Future") error("nested promises are not supported");
-            Type resultType = std::move(t);
-            t = Type{"Future", 0};
-            t.futureInner = std::make_shared<Type>(std::move(resultType));
+            if (match("promisse") || match("promise")) {
+                if (t.base == "Future") error("nested promises are not supported");
+                Type resultType = std::move(t);
+                t = Type{"Future", 0};
+                t.futureInner = std::make_shared<Type>(std::move(resultType));
+            } else if (maskExpr) {
+                *maskExpr = parseExpression();
+            } else {
+                error("expected 'promise' or 'promisse' after ':' in promise type");
+            }
         }
         return t;
     }
@@ -697,7 +704,7 @@ private:
         if (match("vartype")) {
             s->kind = Stmt::TypeAliasDecl;
             consume("=", "expected '=' in vartype declaration");
-            s->declaredType = parseType();
+            s->declaredType = parseType(&s->maskExpr);
             s->hasDeclaredType = true;
             if (consumeSemicolon) consume(";", "expected ';' after vartype declaration");
             return s;
@@ -710,7 +717,7 @@ private:
             return s;
         }
         if (checkKind(Token::Identifier) || check("*") || check("[")) {
-            s->declaredType = parseType();
+            s->declaredType = parseType(&s->maskExpr);
             s->hasDeclaredType = true;
             if (s->declaredType.base == "void" && s->declaredType.pointers == 0)
                 error("a variable cannot have type void");
@@ -1033,6 +1040,7 @@ struct LoadedProject {
     bool fsImported = false;
     bool timeImported = false;
     bool stringImported = false;
+    bool strImported = false;
     bool stringRegexImported = false;
 };
 
@@ -1120,6 +1128,20 @@ private:
                     const std::string function = imp.path.substr(4);
                     project_.stdFunctions.insert(function);
                     if (!imp.alias.empty()) project_.symbolAliases[imp.alias] = "std." + function;
+                }
+                continue;
+            }
+            if (imp.path == "str") {
+                project_.strImported = true;
+                const std::unordered_set<std::string> strFunctions = {"split", "splitAllChars"};
+                if (imp.fromImport) {
+                    for (const auto& item : imp.names) {
+                        if (!strFunctions.count(item.name))
+                            throw CompileError("unknown str function '" + item.name + "'", imp.line, imp.column);
+                        project_.symbolAliases[item.alias.empty() ? item.name : item.alias] = "str." + item.name;
+                    }
+                } else if (!imp.alias.empty()) {
+                    project_.namespaceAliases[imp.alias] = "str";
                 }
                 continue;
             }
@@ -1327,6 +1349,12 @@ private:
 };
 
 struct SymbolInfo { Type type; int id = -1; };
+struct MaskDefinition {
+    Type outputType;
+    ExprPtr expression;
+    int line = 1;
+    int column = 1;
+};
 
 class SemanticAnalyzer {
 public:
@@ -1337,9 +1365,13 @@ public:
         for (const auto& sourceProgram : project_.ordered) {
             for (const auto& stmt : sourceProgram->statements) {
                 if (stmt->kind != Stmt::TypeAliasDecl) continue;
-                if (globalTypeAliases_.count(stmt->name))
-                    throw CompileError("duplicate type alias '" + stmt->name + "'", stmt->line, stmt->column);
-                globalTypeAliases_[stmt->name] = stmt->declaredType;
+                if (globalTypeAliases_.count(stmt->name) || globalMasks_.count(stmt->name))
+                    throw CompileError("duplicate type or mask alias '" + stmt->name + "'", stmt->line, stmt->column);
+                if (stmt->maskExpr) {
+                    globalMasks_[stmt->name] = {stmt->declaredType, stmt->maskExpr, stmt->line, stmt->column};
+                } else {
+                    globalTypeAliases_[stmt->name] = stmt->declaredType;
+                }
             }
         }
         for (const auto& program : project_.ordered) {
@@ -1363,6 +1395,13 @@ public:
         for (const auto& sourceProgram : project_.ordered) {
             for (const auto& stmt : sourceProgram->statements) {
                 if (stmt->kind != Stmt::TypeAliasDecl) continue;
+                if (stmt->maskExpr) {
+                    Type outputType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
+                    if (!knownTypeWithoutAliases(outputType) || outputType.base == "void" || outputType.base == "Future")
+                        throw CompileError("invalid mask output type '" + outputType.str() + "'", stmt->line, stmt->column);
+                    globalMasks_[stmt->name].outputType = outputType;
+                    continue;
+                }
                 Type aliasType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
                 if (aliasType.base == stmt->name)
                     throw CompileError("type alias cannot refer to itself", stmt->line, stmt->column);
@@ -1434,6 +1473,7 @@ private:
     std::unordered_map<std::string, std::shared_ptr<Function>> functions_;
     std::unordered_map<std::string, StructDef> structs_;
     std::unordered_map<std::string, Type> globalTypeAliases_;
+    std::unordered_map<std::string, MaskDefinition> globalMasks_;
     std::unordered_map<int, std::string> containerTargets_;
     std::vector<std::unordered_map<std::string, SymbolInfo>> scopes_;
     std::vector<std::vector<int>> scopeSymbols_;
@@ -1494,6 +1534,27 @@ private:
         symbolTypes_[id] = type;
         symbolStorageBytes_[id] = bytes;
         return id;
+    }
+    ExprPtr cloneMaskExpression(const ExprPtr& source) const {
+        if (!source) return nullptr;
+        auto copy = std::make_shared<Expr>(*source);
+        copy->left = cloneMaskExpression(source->left);
+        copy->right = cloneMaskExpression(source->right);
+        copy->args.clear();
+        for (const auto& argument : source->args) copy->args.push_back(cloneMaskExpression(argument));
+        copy->symbol = -1;
+        copy->memberOffset = 0;
+        copy->resolvedName.clear();
+        copy->type = Type{};
+        return copy;
+    }
+    void bindMaskSelf(const ExprPtr& expression, int symbol) {
+        if (!expression) return;
+        if (expression->kind == Expr::Name && expression->text == "self")
+            expression->symbol = symbol;
+        bindMaskSelf(expression->left, symbol);
+        bindMaskSelf(expression->right, symbol);
+        for (const auto& argument : expression->args) bindMaskSelf(argument, symbol);
     }
     bool importedStd(const std::string& name) const {
         return project_.stdFunctions.count(name) != 0;
@@ -1774,6 +1835,19 @@ private:
             if (argumentType.base == "Future")
                 fail("Future values cannot be passed as function arguments; await them first", e->line, e->column);
 
+        if (name.rfind("str.", 0) == 0) {
+            if (!project_.strImported)
+                fail("str module is not imported; add import str;", e->line, e->column);
+            const std::string method = name.substr(4);
+            e->resolvedName = name;
+            requireArgCount(e, 1, 1, method);
+            if (argTypes[0] != Type{"string", 0})
+                fail("str." + method + " expects one string", e->line, e->column);
+            if (method != "split" && method != "splitAllChars")
+                fail("unknown str function '" + method + "'", e->line, e->column);
+            e->type = {"string", 0, true};
+            return e->type;
+        }
         if (name.rfind("string.", 0) == 0) {
             if (!project_.stringImported)
                 fail("string module is not imported; add import string;", e->line, e->column);
@@ -2173,12 +2247,39 @@ private:
                         fail("Future values cannot be copied; initialize a new Future from an async call", s->line, s->column);
                     if (init.base == "Future" && s->hasDeclaredType && s->declaredType.base == "any")
                         fail("Future values cannot be boxed into any", s->line, s->column);
-                    if (s->hasDeclaredType) {
+
+                    bool applyMask = static_cast<bool>(s->maskExpr);
+                    if (applyMask) {
+                        t = resolveAliasType(s->declaredType, s->line, s->column);
+                    } else if (s->hasDeclaredType && globalMasks_.count(s->declaredType.base)) {
+                        if (s->declaredType.pointers != 0 || s->declaredType.array)
+                            fail("a reusable mask name cannot be combined with pointer or array modifiers", s->line, s->column);
+                        const MaskDefinition& definition = globalMasks_.at(s->declaredType.base);
+                        t = definition.outputType;
+                        s->maskExpr = cloneMaskExpression(definition.expression);
+                        applyMask = true;
+                    } else if (s->hasDeclaredType) {
                         t = resolveAliasType(s->declaredType, s->line, s->column);
                         if (init != t && !(init.base == "null" && t.isNullable()) && t.base != "any")
                             fail("cannot initialize '" + s->name + "' of type " + t.str() + " with " + init.str(), s->line, s->column);
                     } else t = init;
-                } else t = s->declaredType;
+
+                    if (applyMask) {
+                        if (init.base == "Future")
+                            fail("a mask cannot receive a Promise handle; await it before applying the mask", s->line, s->column);
+                        s->maskInputSymbol = declareWithStorage(init);
+                        bindMaskSelf(s->maskExpr, s->maskInputSymbol);
+                        Type transformed = checkExpr(s->maskExpr);
+                        if (transformed != t && !(transformed.base == "null" && t.isNullable()) && t.base != "any")
+                            fail("mask for '" + s->name + "' returns " + transformed.str() + " but " + t.str() + " is required", s->line, s->column);
+                    }
+                } else {
+                    if (s->maskExpr)
+                        fail("a masked variable must have an initializer", s->line, s->column);
+                    if (s->hasDeclaredType && globalMasks_.count(s->declaredType.base))
+                        fail("a reusable mask variable must have an initializer", s->line, s->column);
+                    t = s->declaredType;
+                }
                 t = resolveAliasType(t, s->line, s->column);
                 if (t.base == "Future") {
                     if (!s->expr || s->expr->kind != Expr::Call)
@@ -2661,7 +2762,15 @@ private:
                 // never interpret uninitialized stack bytes as a task handle.
                 if (s->expr && s->expr->type.base == "Future")
                     text_ << "  mov QWORD PTR [rbp-" << off << "], 0\n";
-                if (s->expr) {
+                if (s->expr && s->maskExpr) {
+                    text_ << "  mov QWORD PTR [rbp-" << offsetOf(s->maskInputSymbol) << "], 0\n";
+                    genExpr(s->expr);
+                    text_ << "  mov QWORD PTR [rbp-" << offsetOf(s->maskInputSymbol) << "], rax\n";
+                    if (s->declaredType.base == "any" && s->maskExpr->type.base != "any" && s->maskExpr->type.base != "null")
+                        genAnyBox(s->maskExpr);
+                    else
+                        genExpr(s->maskExpr);
+                } else if (s->expr) {
                     if (s->declaredType.base == "any" && s->expr->type.base != "any" && s->expr->type.base != "null") genAnyBox(s->expr);
                     else genExpr(s->expr);
                 }
@@ -3260,6 +3369,12 @@ private:
         if (name == "sleep") { genExpr(e->args[0]); text_ << "  mov rdi, rax\n"; emitCall("sleep@PLT"); text_ << "  xor eax, eax\n"; return; }
         if (name == "sleepMs") { genExpr(e->args[0]); text_ << "  test rax, rax\n  js __forx_sleep_panic\n  imul rdi, rax, 1000\n"; emitCall("usleep@PLT"); text_ << "  xor eax, eax\n"; return; }
         if (name.rfind("string.", 0) == 0) { genStringCall(name, e); return; }
+        if (name.rfind("str.", 0) == 0) {
+            genExpr(e->args[0]);
+            text_ << "  mov rdi, rax\n";
+            emitCall(name == "str.splitAllChars" ? "forx_string_split_all_chars" : "forx_string_split");
+            return;
+        }
         if (name.rfind("container.", 0) == 0) { genContainerCall(name.substr(10), e); return; }
         if (name.rfind("std.", 0) == 0) { genStdCall(name.substr(4), e); return; }
         if (name.rfind("fs.", 0) == 0) { genFileCall(name, e); return; }

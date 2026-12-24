@@ -111,6 +111,22 @@ else
 fi
 rm -f "$string_actual" "$string_error"
 
+# Transformation masks: inline and reusable masks, nested calls, and awaited promises.
+masks_actual=$(mktemp)
+masks_error=$(mktemp)
+if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/masks.fx" > "$masks_actual" 2> "$masks_error"; then
+  if cmp -s "$ROOT/tests/expected/masks.out" "$masks_actual"; then
+    note_pass
+  else
+    diff -u "$ROOT/tests/expected/masks.out" "$masks_actual" || true
+    note_fail "transformation masks output"
+  fi
+else
+  cat "$masks_error"
+  note_fail "transformation masks"
+fi
+rm -f "$masks_actual" "$masks_error"
+
 # Native async functions, typed promises, float64 results, nested awaits, and cleanup.
 async_actual=$(mktemp)
 async_error=$(mktemp)

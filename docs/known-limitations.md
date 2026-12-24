@@ -42,7 +42,24 @@ tracing; completed task results remain rooted until their promise handles are
 released. This avoids permanently pinning allocations made on worker threads.
 
 Struct methods with implicit `self` and transparent derived type aliases are
-supported. Transformation masks remain undefined in the language specification:
-the repository contains no grammar, transformation rules, or examples from
-which to implement a compatible feature. They are intentionally not conflated
-with bitwise masks.
+supported. Transformation masks use a compile-time expression template:
+
+- Inline form: `var value OutputType:transform(self) = input;`
+- Reusable form: `var MaskName vartype = OutputType:transform(self);`
+- A mask evaluates its input once, binds it to `self`, then evaluates the
+  transformation expression and stores the resulting value.
+- A reusable mask is compile-time metadata and can only be declared at module
+  scope. It cannot be combined with additional pointer or array modifiers.
+- Apply a mask to an asynchronous result by awaiting the promise in the
+  initializer, for example `var lines string[]:str.split(self) = await content;`
+- Promise handles cannot be passed directly to masks. Await the handle first;
+  this consumes the single-use promise in the same way as any other `await`.
+- The builtin `str.splitAllChars` splits UTF-8 strings by byte, not Unicode
+  code point. `str.split` splits on LF, preserves empty lines, and strips a
+  CR directly before LF for CRLF input.
+- `:promise` and the existing `:promisse` spelling both declare
+  `Future<T>` values.
+
+Masks are expression transformations, not bitwise operations. They are
+statically type-checked at each use; the expression must produce the output
+type declared by the mask.

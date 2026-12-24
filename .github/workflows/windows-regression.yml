@@ -95,6 +95,12 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/string.fx > windows-string.out
           diff -u tests/expected/string.out windows-string.out
 
+      - name: Compile and run transformation mask regression on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe run tests/masks.fx > windows-masks.out
+          diff -u tests/expected/masks.out windows-masks.out
+
       - name: Compile and run async and await regression on Windows
         run: |
           set -eux
