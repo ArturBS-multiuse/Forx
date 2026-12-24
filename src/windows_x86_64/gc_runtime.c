@@ -609,7 +609,7 @@ static void **forx_string_array_allocate(size_t count) {
     return (void **)(storage + 1);
 }
 
-char **forx_string_split_all_chars(const char *value) {
+FORX_SYSV char **forx_string_split_all_chars(const char *value) {
     value = forx_string_safe(value);
     const size_t length = strlen(value);
     char **items = (char **)forx_string_array_allocate(length);
@@ -626,7 +626,7 @@ char **forx_string_split_all_chars(const char *value) {
 
 /* str.split uses LF as the line separator, preserves empty lines, and accepts
  * CRLF input by excluding the CR immediately before each LF. */
-char **forx_string_split(const char *value) {
+FORX_SYSV char **forx_string_split(const char *value) {
     value = forx_string_safe(value);
     const size_t length = strlen(value);
     size_t count = 1;
