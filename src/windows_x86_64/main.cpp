@@ -5209,7 +5209,7 @@ static std::string windowsAssembly(std::string assembly) {
     replacePanicBody("__forx_arithmetic_panic",
         "  mov eax, 45\n  sub rsp, 16\n  mov QWORD PTR [rsp], rax\n  call forx_handler_get\n  mov rcx, rax\n  mov rax, QWORD PTR [rsp]\n  add rsp, 16\n  test rcx, rcx\n  jne __forx_catch_trap\n  mov edi, 45\n  lea rsi, [rip+.Lforx_arithmetic_message]\n  mov edx, 46\n  mov ecx, 70\n  call forx_panic_exit\n  ud2");
 
-    replaceAll("mov r11, QWORD PTR fs:__forx_handler_top@tpoff", "call forx_handler_get\n  mov r11, rax");
+    replaceAll("mov r11, QWORD PTR fs:__forx_handler_top@tpoff", "sub rsp, 16\n  mov QWORD PTR [rsp], rax\n  call forx_handler_get\n  mov r11, rax\n  mov rax, QWORD PTR [rsp]\n  add rsp, 16");
     replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rdx", "mov rdi, rdx\n  push r11\n  call forx_handler_set\n  pop r11");
     replaceAll("mov QWORD PTR fs:__forx_handler_top@tpoff, rax", "mov rdi, rax\n  call forx_handler_set");
 
