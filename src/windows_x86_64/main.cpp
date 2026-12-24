@@ -2494,8 +2494,8 @@ private:
                 }
                 const auto elseFutureState = consumedFutureSymbols_;
                 consumedFutureSymbols_ = incomingFutureState;
-                for (int symbol : thenFutureState)
-                    if (elseFutureState.count(symbol)) consumedFutureSymbols_.insert(symbol);
+                consumedFutureSymbols_.insert(thenFutureState.begin(), thenFutureState.end());
+                consumedFutureSymbols_.insert(elseFutureState.begin(), elseFutureState.end());
                 break;
             }
             case Stmt::While: {
@@ -2567,11 +2567,18 @@ private:
                         if (caseType != subject && !(caseType.base == "null" && subject.isNullable()))
                             fail("compare case type " + caseType.str() + " does not match " + subject.str(), s->line, s->column);
                     }
+                }
+                const auto afterCaseExpressions = consumedFutureSymbols_;
+                auto mergedFutureState = afterCaseExpressions;
+                for (auto& arm : s->compareArms) {
+                    consumedFutureSymbols_ = afterCaseExpressions;
                     pushScope();
                     for (const auto& child : arm.body) checkStmt(child);
                     arm.scopeSymbols = scopeSymbols_.back();
                     popScope();
+                    mergedFutureState.insert(consumedFutureSymbols_.begin(), consumedFutureSymbols_.end());
                 }
+                consumedFutureSymbols_ = std::move(mergedFutureState);
                 s->scopeSymbols = scopeSymbols_.back();
                 popScope();
                 break;
