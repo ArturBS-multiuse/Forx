@@ -24,10 +24,13 @@ struct Account {
     }
 }
 
+var leaf Leaf;
+leaf.value = 1;
+
 var account Account;
 account.name = "Ada";
 account.balance = 100;
-account.leaf.value = 1;
+account.leaf = leaf;
 
 std.println(account.credit(41));
 
