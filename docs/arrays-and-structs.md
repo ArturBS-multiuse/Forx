@@ -70,6 +70,9 @@ with square {
 
 An aliased context does not promote its fields; access them through the alias (such as
 `p.x`). This avoids ambiguous field names while keeping the outer context's fields available.
+The receiver expression is evaluated once on entry, and its managed reference remains
+available for the whole block. A `with` context can be captured by a `when` continuation;
+the callback retains the receiver object even after the original function has returned.
 
 ## Struct methods and self
 
@@ -92,7 +95,9 @@ point.translate(3, 4);
 ```
 
 Methods can be asynchronous as well. Their implicit receiver counts toward the
-six-parameter native calling limit.
+six-parameter native calling limit. Chained calls on nested struct fields are supported,
+for example `self.child.add(1)`; each method receives the final receiver through its
+own implicit `self`.
 
 ## Derived type aliases
 

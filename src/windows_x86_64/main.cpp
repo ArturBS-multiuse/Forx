@@ -283,7 +283,7 @@ struct CompareArm {
 
 struct Stmt {
     enum Kind { Block, VarDecl, AliasDecl, TypeAliasDecl, Assign, Inc, ExprStmt, Return, If, While, For,
-                Break, Continue, Defer, Trash, With, Try, Compare } kind;
+                Break, Continue, Defer, Trash, With, Try, Compare, When } kind;
     std::string name;
     std::string op;
     Type declaredType;
@@ -297,6 +297,11 @@ struct Stmt {
     int tryHandlerSymbol = -1;
     int catchSymbol = -1;
     int compareSymbol = -1;
+    int whenSymbol = -1;
+    int whenValueSymbol = -1;
+    int whenContextSymbol = -1;
+    Type whenResultType;
+    std::vector<int> whenCaptures, whenLocalSymbols, whenScopeSymbols;
     ExprPtr expr, expr2;
     StmtPtr init, step;
     std::vector<StmtPtr> body, elseBody;
@@ -615,9 +620,16 @@ private:
             if (!checkKind(Token::Identifier)) error("expected an alias name after 'as' in with statement");
             s->name = advance().text;
         }
-        consume("{", "expected '{' after with expression");
-        --current_;
+        if (!check("{")) error("expected '{' after with expression");
         s->body = parseBlock()->body;
+        return s;
+    }
+
+    StmtPtr parseWhen(const Token& start) {
+        auto s = makeStmt(Stmt::When, start);
+        s->expr = parseExpression();
+        auto block = parseBlock();
+        s->body = std::move(block->body);
         return s;
     }
 
@@ -695,6 +707,7 @@ private:
         }
         if (match("try")) return parseTry(previous());
         if (match("compare")) return parseCompare(previous());
+        if (match("when")) return parseWhen(previous());
         if (match("return")) {
             Token t = previous();
             auto s = makeStmt(Stmt::Return, t);
@@ -1435,6 +1448,11 @@ public:
                 std::string key = functionKey(*fn);
                 if (functions_.count(key)) throw CompileError("duplicate function '" + key + "'", fn->line, fn->column);
                 functions_[key] = fn;
+                if (!fn->methodOwner.empty()) {
+                    const std::string methodId = fn->methodOwner + "." + fn->name;
+                    if (!structMethodKeys_.emplace(methodId, key).second)
+                        throw CompileError("duplicate method '" + methodId + "'", fn->line, fn->column);
+                }
             }
         }
         for (const auto& program : project_.ordered) {
@@ -1483,6 +1501,7 @@ public:
 private:
     LoadedProject& project_;
     std::unordered_map<std::string, std::shared_ptr<Function>> functions_;
+    std::unordered_map<std::string, std::string> structMethodKeys_;
     std::unordered_map<std::string, StructDef> structs_;
     std::unordered_map<std::string, Type> globalTypeAliases_;
     std::unordered_map<std::string, MaskDefinition> globalMasks_;
@@ -1493,6 +1512,7 @@ private:
     std::vector<std::unordered_map<std::string, int>> withFields_;
     std::unordered_map<int, Type> symbolTypes_;
     std::unordered_map<int, size_t> symbolStorageBytes_;
+    std::unordered_map<int, int> symbolLoopDepth_;
     std::unordered_set<int> pointerParameters_;
     std::unordered_set<int> consumedFutureSymbols_;
     std::vector<int> mainSymbols_;
@@ -1501,6 +1521,8 @@ private:
     Function* currentFunction_ = nullptr;
     bool inFunction_ = false;
     int loopDepth_ = 0;
+    std::vector<int>* activeWhenLocals_ = nullptr;
+    bool inWhenCallback_ = false;
 
     std::string functionKey(const Function& fn) const {
         const std::string scopedName = fn.methodOwner.empty() ? fn.name : fn.methodOwner + "." + fn.name;
@@ -1523,10 +1545,12 @@ private:
         if (scope.count(name)) fail("variable '" + name + "' is already declared in this scope", line, column);
         int id = nextSymbol_++;
         scope[name] = {type, id};
-        if (inFunction_) currentFunction_->symbols.push_back(id);
+        if (activeWhenLocals_) activeWhenLocals_->push_back(id);
+        else if (inFunction_) currentFunction_->symbols.push_back(id);
         else mainSymbols_.push_back(id);
         scopeSymbols_.back().push_back(id);
         symbolTypes_[id] = type;
+        symbolLoopDepth_[id] = loopDepth_;
         return id;
     }
     int declareAlias(const std::string& alias, const std::string& original, int line, int column) {
@@ -1540,11 +1564,26 @@ private:
     }
     int declareWithStorage(const Type& type, size_t bytes = 8) {
         const int id = nextSymbol_++;
-        if (inFunction_) currentFunction_->symbols.push_back(id);
+        if (activeWhenLocals_) activeWhenLocals_->push_back(id);
+        else if (inFunction_) currentFunction_->symbols.push_back(id);
         else mainSymbols_.push_back(id);
         scopeSymbols_.back().push_back(id);
         symbolTypes_[id] = type;
         symbolStorageBytes_[id] = bytes;
+        symbolLoopDepth_[id] = loopDepth_;
+        return id;
+    }
+    int declareWithStorageAt(const Type& type, size_t scopeIndex, size_t bytes = 8) {
+        if (scopeIndex >= scopeSymbols_.size())
+            throw std::runtime_error("internal compiler error: invalid when scope");
+        const int id = nextSymbol_++;
+        if (activeWhenLocals_) activeWhenLocals_->push_back(id);
+        else if (inFunction_) currentFunction_->symbols.push_back(id);
+        else mainSymbols_.push_back(id);
+        scopeSymbols_[scopeIndex].push_back(id);
+        symbolTypes_[id] = type;
+        symbolStorageBytes_[id] = bytes;
+        symbolLoopDepth_[id] = loopDepth_;
         return id;
     }
     ExprPtr cloneMaskExpression(const ExprPtr& source) const {
@@ -1714,7 +1753,7 @@ private:
                     fail("unknown variable '" + e->text + "'", e->line, e->column);
                 }
                 if (sym->type.base == "Future" && consumedFutureSymbols_.count(sym->id))
-                    fail("Future values are single-use and have already been awaited", e->line, e->column);
+                    fail("Promise has already been consumed by await or when", e->line, e->column);
                 e->symbol = sym->id;
                 e->type = sym->type;
                 return e->type;
@@ -1724,8 +1763,12 @@ private:
                 if (future.base != "Future" || !future.futureInner)
                     fail("await expects a Future<T> value", e->line, e->column);
                 if (e->left && e->left->kind == Expr::Name && e->left->symbol >= 0) {
-                    if (!consumedFutureSymbols_.insert(e->left->symbol).second)
-                        fail("Future values are single-use and have already been awaited", e->line, e->column);
+                    const int symbol = e->left->symbol;
+                    auto createdDepth = symbolLoopDepth_.find(symbol);
+                    if (createdDepth != symbolLoopDepth_.end() && loopDepth_ > createdDepth->second)
+                        fail("a Promise created outside this loop cannot be awaited repeatedly inside it", e->line, e->column);
+                    if (!consumedFutureSymbols_.insert(symbol).second)
+                        fail("Promise has already been consumed by await or when", e->line, e->column);
                 }
                 e->type = *future.futureInner;
                 return e->type;
@@ -2156,33 +2199,51 @@ private:
         bool structMethodCall = false;
         std::string structMethodName;
         const size_t methodDot = name.rfind('.');
-        if (methodDot != std::string::npos && name.find('.') == methodDot) {
-            const std::string receiverName = name.substr(0, methodDot);
+        if (methodDot != std::string::npos) {
+            const std::string receiverPath = name.substr(0, methodDot);
             const std::string methodName = name.substr(methodDot + 1);
-            SymbolInfo* receiver = findSymbol(receiverName);
-            if (receiver && receiver->type.pointers == 0 && !receiver->type.array &&
-                structs_.count(receiver->type.base) != 0) {
-                std::string methodKey;
-                for (const auto& candidate : functions_) {
-                    const Function& method = *candidate.second;
-                    if (method.methodOwner == receiver->type.base && method.name == methodName) {
-                        methodKey = candidate.first;
-                        break;
+            const size_t rootDot = receiverPath.find('.');
+            const std::string rootName = receiverPath.substr(0, rootDot);
+            bool rootIsValue = findSymbol(rootName) != nullptr;
+            if (!rootIsValue) {
+                for (const auto& context : withFields_)
+                    if (context.count(rootName)) { rootIsValue = true; break; }
+            }
+            if (rootIsValue) {
+                std::stringstream receiverParts(receiverPath);
+                std::string part;
+                ExprPtr receiverExpr;
+                bool first = true;
+                while (std::getline(receiverParts, part, '.')) {
+                    if (first) {
+                        receiverExpr = std::make_shared<Expr>();
+                        receiverExpr->kind = Expr::Name;
+                        receiverExpr->text = part;
+                        receiverExpr->line = e->line;
+                        receiverExpr->column = e->column;
+                        first = false;
+                    } else {
+                        auto member = std::make_shared<Expr>();
+                        member->kind = Expr::Member;
+                        member->text = part;
+                        member->left = receiverExpr;
+                        member->line = e->line;
+                        member->column = e->column;
+                        receiverExpr = member;
                     }
                 }
-                if (!methodKey.empty()) {
-                    auto receiverExpr = std::make_shared<Expr>();
-                    receiverExpr->kind = Expr::Name;
-                    receiverExpr->text = receiverName;
-                    receiverExpr->symbol = receiver->id;
-                    receiverExpr->type = receiver->type;
-                    receiverExpr->line = e->line;
-                    receiverExpr->column = e->column;
-                    e->args.insert(e->args.begin(), receiverExpr);
-                    argTypes.insert(argTypes.begin(), receiver->type);
-                    name = methodKey;
-                    structMethodCall = true;
-                    structMethodName = methodName;
+                Type receiverType = checkExpr(receiverExpr);
+                if (receiverType.pointers == 0 && !receiverType.array &&
+                    structs_.count(receiverType.base) != 0) {
+                    const std::string methodId = receiverType.base + "." + methodName;
+                    auto method = structMethodKeys_.find(methodId);
+                    if (method != structMethodKeys_.end()) {
+                        e->args.insert(e->args.begin(), receiverExpr);
+                        argTypes.insert(argTypes.begin(), receiverType);
+                        name = method->second;
+                        structMethodCall = true;
+                        structMethodName = methodName;
+                    }
                 }
             }
         }
@@ -2241,6 +2302,27 @@ private:
     void requireArgCount(const ExprPtr& e, size_t min, size_t max, const std::string& name) const {
         if (e->args.size() < min || e->args.size() > max)
             fail(name + " expects " + (min == max ? std::to_string(min) : std::to_string(min) + " to " + std::to_string(max)) + " argument(s)", e->line, e->column);
+    }
+
+    void collectExprSymbols(const ExprPtr& expr, std::unordered_set<int>& output) const {
+        if (!expr) return;
+        if (expr->symbol >= 0) output.insert(expr->symbol);
+        collectExprSymbols(expr->left, output);
+        collectExprSymbols(expr->right, output);
+        for (const auto& arg : expr->args) collectExprSymbols(arg, output);
+    }
+
+    void collectStmtSymbols(const StmtPtr& stmt, std::unordered_set<int>& output) const {
+        if (!stmt) return;
+        collectExprSymbols(stmt->expr, output);
+        collectExprSymbols(stmt->expr2, output);
+        collectExprSymbols(stmt->maskExpr, output);
+        if (stmt->init) collectStmtSymbols(stmt->init, output);
+        if (stmt->step) collectStmtSymbols(stmt->step, output);
+        for (const auto& child : stmt->body) collectStmtSymbols(child, output);
+        for (const auto& child : stmt->elseBody) collectStmtSymbols(child, output);
+        for (const auto& arm : stmt->compareArms)
+            for (const auto& child : arm.body) collectStmtSymbols(child, output);
     }
 
     void checkStmt(const StmtPtr& s) {
@@ -2382,6 +2464,7 @@ private:
                 break;
             }
             case Stmt::Return: {
+                if (inWhenCallback_) fail("return is not allowed inside a when block", s->line, s->column);
                 if (!inFunction_) fail("return cannot be used at the top level", s->line, s->column);
                 Type value = s->expr ? checkExpr(s->expr) : Type{"void", 0};
                 if (value.base == "Future") fail("functions cannot return Future values; await the Future first", s->line, s->column);
@@ -2396,33 +2479,48 @@ private:
             case Stmt::If: {
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("if condition must be bool", s->line, s->column);
-                pushScope(); for (const auto& child : s->body) checkStmt(child); s->scopeSymbols = scopeSymbols_.back(); popScope();
-                if (!s->elseBody.empty()) { pushScope(); for (const auto& child : s->elseBody) checkStmt(child); s->elseScopeSymbols = scopeSymbols_.back(); popScope(); }
+                const auto incomingFutureState = consumedFutureSymbols_;
+                pushScope();
+                for (const auto& child : s->body) checkStmt(child);
+                s->scopeSymbols = scopeSymbols_.back();
+                popScope();
+                const auto thenFutureState = consumedFutureSymbols_;
+                consumedFutureSymbols_ = incomingFutureState;
+                if (!s->elseBody.empty()) {
+                    pushScope();
+                    for (const auto& child : s->elseBody) checkStmt(child);
+                    s->elseScopeSymbols = scopeSymbols_.back();
+                    popScope();
+                }
+                const auto elseFutureState = consumedFutureSymbols_;
+                consumedFutureSymbols_ = incomingFutureState;
+                for (int symbol : thenFutureState)
+                    if (elseFutureState.count(symbol)) consumedFutureSymbols_.insert(symbol);
                 break;
             }
             case Stmt::While: {
+                ++loopDepth_;
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("while condition must be bool", s->line, s->column);
                 pushScope();
-                ++loopDepth_;
                 for (const auto& child : s->body) checkStmt(child);
-                --loopDepth_;
                 s->scopeSymbols = scopeSymbols_.back();
                 popScope();
+                --loopDepth_;
                 break;
             }
             case Stmt::For: {
                 pushScope();
                 if (s->init) checkStmt(s->init);
+                ++loopDepth_;
                 Type cond = checkExpr(s->expr);
                 if (cond.base != "bool" || cond.pointers) fail("for condition must be bool", s->line, s->column);
                 if (s->step) checkStmt(s->step);
                 pushScope();
-                ++loopDepth_;
                 for (const auto& child : s->body) checkStmt(child);
-                --loopDepth_;
                 s->bodyScopeSymbols = scopeSymbols_.back();
                 popScope();
+                --loopDepth_;
                 s->scopeSymbols = scopeSymbols_.back();
                 popScope();
                 break;
@@ -2478,7 +2576,75 @@ private:
                 popScope();
                 break;
             }
-            case Stmt::With: {
+            case Stmt::When: {
+                if (!s->expr || s->expr->kind != Expr::Name)
+                    fail("when requires a named Promise variable", s->line, s->column);
+                Type future = checkExpr(s->expr);
+                if (future.base != "Future" || !future.futureInner)
+                    fail("when expects a Promise<T> variable", s->line, s->column);
+                const int promiseSymbol = s->expr->symbol;
+                auto createdDepth = symbolLoopDepth_.find(promiseSymbol);
+                if (createdDepth != symbolLoopDepth_.end() && loopDepth_ > createdDepth->second)
+                    fail("a Promise created outside this loop cannot be registered repeatedly inside it", s->line, s->column);
+                if (!consumedFutureSymbols_.insert(promiseSymbol).second)
+                    fail("Promise has already been consumed by await or when", s->line, s->column);
+                s->whenSymbol = promiseSymbol;
+                s->whenResultType = *future.futureInner;
+
+                std::unordered_set<int> parentVisible;
+                for (const auto& scope : scopes_)
+                    for (const auto& item : scope) parentVisible.insert(item.second.id);
+                for (const auto& context : withFields_)
+                    for (const auto& item : context) parentVisible.insert(item.second);
+
+                std::vector<int> callbackSymbols;
+                std::vector<int>* previousWhenLocals = activeWhenLocals_;
+                const bool previousWhenCallback = inWhenCallback_;
+                const int previousLoopDepth = loopDepth_;
+                activeWhenLocals_ = &callbackSymbols;
+                inWhenCallback_ = true;
+                loopDepth_ = 0;
+                pushScope();
+                s->whenValueSymbol = declareSymbol(s->expr->text, s->whenResultType, s->line, s->column);
+                for (const auto& child : s->body) checkStmt(child);
+                s->whenScopeSymbols = scopeSymbols_.back();
+                popScope();
+                activeWhenLocals_ = previousWhenLocals;
+                inWhenCallback_ = previousWhenCallback;
+                loopDepth_ = previousLoopDepth;
+                s->whenLocalSymbols = std::move(callbackSymbols);
+
+                std::unordered_set<int> referenced;
+                for (const auto& child : s->body) collectStmtSymbols(child, referenced);
+                for (int symbol : referenced) {
+                    if (!parentVisible.count(symbol) || symbol == promiseSymbol) continue;
+                    const Type capturedType = symbolType(symbol);
+                    if (capturedType.base == "Future")
+                        fail("when blocks cannot capture another Promise handle", s->line, s->column);
+                    s->whenCaptures.push_back(symbol);
+                }
+                std::sort(s->whenCaptures.begin(), s->whenCaptures.end());
+                s->whenCaptures.erase(std::unique(s->whenCaptures.begin(), s->whenCaptures.end()), s->whenCaptures.end());
+
+                size_t targetScope = 0;
+                std::vector<int> lifetimeSymbols = s->whenCaptures;
+                lifetimeSymbols.push_back(promiseSymbol);
+                for (int symbol : lifetimeSymbols) {
+                    bool found = false;
+                    for (size_t i = 0; i < scopeSymbols_.size(); ++i) {
+                        const auto& ids = scopeSymbols_[i];
+                        if (std::find(ids.begin(), ids.end(), symbol) != ids.end()) {
+                            targetScope = std::max(targetScope, i);
+                            found = true;
+                        }
+                    }
+                    if (!found) fail("internal error: when capture is outside its lexical scope", s->line, s->column);
+                }
+                s->whenContextSymbol = declareWithStorageAt(Type{"void", 1}, targetScope);
+                s->whenLocalSymbols.push_back(s->whenContextSymbol);
+                break;
+            }
+            case Stmt::With: {            case Stmt::With: {
                 Type ownerType = checkExpr(s->expr);
                 if (ownerType.pointers > 0 && ownerType.pointers == 1 && structs_.count(ownerType.base)) {
                     auto dereference = std::make_shared<Expr>();
@@ -2544,9 +2710,14 @@ public:
 
     std::string generate() {
         for (const auto& p : project_.ordered) {
+            for (const auto& fn : p->functions) collectWhenStatements(fn->body);
+            collectWhenStatements(p->statements);
+        }
+        for (const auto& p : project_.ordered) {
             for (const auto& fn : p->functions) if (!fn->isExtern) genFunction(*fn);
         }
         genMain();
+        for (const auto& statement : whenStatements_) genWhenCallback(statement);
         std::ostringstream out;
         out << ".intel_syntax noprefix\n";
         out << ".section .rodata\n" << data_.str();
@@ -2561,7 +2732,7 @@ public:
             out << ".extern " << fn->externalSymbol << "\n";
 #endif
         }
-        out << ".extern forx_handler_get\n.extern forx_handler_set\n.extern forx_panic_exit\n.extern forx_net_init\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
+        out << ".extern forx_handler_get\n.extern forx_handler_set\n.extern forx_panic_exit\n.extern forx_net_init\n.extern printf\n.extern sleep\n.extern usleep\n.extern forx_container_run\n.extern forx_container_wait\n.extern forx_container_is_running\n.extern forx_container_is_finished\n.extern forx_container_result\n.extern forx_container_finish\n.extern forx_container_when\n.extern forx_container_when_wait_all\n.extern forx_container_cancel\n.extern forx_container_release\n.extern scanf\n.extern fgets\n.extern strlen\n.extern malloc\n.extern calloc\n.extern realloc\n.extern free\n.extern forx_gc_init\n.extern forx_gc_shutdown\n.extern forx_gc_alloc\n.extern forx_gc_calloc\n.extern forx_gc_realloc\n.extern forx_gc_free\n.extern forx_gc_collect\n.extern forx_gc_bytes\n.extern forx_gc_objects\n.extern forx_defer_mark\n.extern forx_defer_push\n.extern forx_defer_run\n.extern memset\n.extern memcpy\n.extern memmove\n.extern strcpy\n.extern strcat\n.extern stdin\n.extern socket\n.extern bind\n.extern listen\n.extern accept\n.extern recv\n.extern send\n.extern close\n.extern htons\n.extern inet_pton\n.extern connect\n.extern snprintf\n.extern setsockopt\n.extern forx_fs_open\n.extern forx_fs_is_open\n.extern forx_fs_read\n.extern forx_fs_write\n.extern forx_fs_close\n.extern rand\n.extern srand\n.extern llabs\n.extern fabs\n.extern fmin\n.extern fmax\n.extern sqrt\n.extern pow\n.extern floor\n.extern ceil\n.extern round\n.extern sin\n.extern cos\n.extern tan\n.extern log\n.extern exp\n.extern forx_net_connect_host\n.extern forx_net_udp_connect_host\n.extern forx_net_socket6\n.extern forx_net_bind_host\n.extern forx_net_send_to\n.extern forx_net_recv_from\n.extern forx_net_shutdown\n.extern forx_net_send_all\n.extern forx_tls_client\n.extern forx_tls_server\n.extern forx_tls_read\n.extern forx_tls_write\n.extern forx_tls_close\n.extern forx_ws_accept\n.extern forx_ws_connect\n.extern forx_ws_write_client\n.extern forx_ws_read\n.extern forx_ws_write\n.extern forx_http_parse\n.extern forx_http_method\n.extern forx_http_path\n.extern forx_http_body\n.extern forx_http_header\n.extern forx_http_request_free\n.extern forx_http_send_request\n.extern forx_http_route_add\n.extern forx_http_dispatch\n.extern forx_http_use_header\n.extern forx_http_respond_full\n";
 #if defined(_WIN32)
         out << ".extern forx_sysv_print_string\n.extern forx_sysv_print_f64\n.extern forx_sysv_print_bool\n.extern forx_sysv_print_error\n.extern forx_sysv_print_i64\n.extern forx_sysv_print_newline\n.extern forx_sysv_scan_i64\n.extern forx_sysv_scan_f64\n.extern __forx_any_print\n";
 #endif
@@ -2596,6 +2767,24 @@ private:
     std::vector<LoopTarget> loopTargets_;
     std::vector<int> activeTryHandlerSymbols_;
     std::vector<std::vector<int>> activeScopeSymbols_;
+    std::vector<StmtPtr> whenStatements_;
+    std::unordered_map<const Stmt*, std::string> whenLabels_;
+
+    void collectWhenStatements(const std::vector<StmtPtr>& statements) {
+        for (const auto& statement : statements) {
+            if (!statement) continue;
+            if (statement->kind == Stmt::When && !whenLabels_.count(statement.get())) {
+                whenLabels_[statement.get()] = newLabel("when_callback");
+                whenStatements_.push_back(statement);
+            }
+            if (statement->init) collectWhenStatements({statement->init});
+            if (statement->step) collectWhenStatements({statement->step});
+            collectWhenStatements(statement->body);
+            collectWhenStatements(statement->elseBody);
+            for (const auto& arm : statement->compareArms)
+                collectWhenStatements(arm.body);
+        }
+    }
 
     void emitClearScopesTo(size_t depth) {
         for (size_t i = activeScopeSymbols_.size(); i > depth; --i)
@@ -2762,11 +2951,60 @@ private:
         emitPush("rax");
         emitRunDefers();
         emitClearCurrentSymbols();
+        if (project_.containerUsed) emitCall("forx_container_when_wait_all");
         emitCall("forx_gc_shutdown");
         emitPop("rax");
         // Successful program exit is independent of values returned by cleanup helpers.
         text_ << "  xor eax, eax\n";
         text_ << "  leave\n  ret\n.size __forx_main_sysv, .-__forx_main_sysv\n";
+    }
+
+    void genWhenCallback(const StmtPtr& statement) {
+        std::vector<int> callbackSymbols;
+        std::unordered_set<int> seen;
+        auto append = [&](int symbol) {
+            if (symbol >= 0 && seen.insert(symbol).second) callbackSymbols.push_back(symbol);
+        };
+        append(statement->whenContextSymbol);
+        for (int symbol : statement->whenCaptures) append(symbol);
+        for (int symbol : statement->whenLocalSymbols) append(symbol);
+        assignOffsets(callbackSymbols);
+        currentSymbols_ = callbackSymbols;
+        currentDeferMarkOffset_ = hiddenSlotOffset();
+        stackDepth_ = 0;
+        loopTargets_.clear();
+        activeTryHandlerSymbols_.clear();
+        activeScopeSymbols_.clear();
+        const int frame = frameSize(assignedFrameBytes_ + 8);
+        const std::string label = whenLabels_.at(statement.get());
+        text_ << label << ":\n  push rbp\n  mov rbp, rsp\n";
+        if (frame) text_ << "  sub rsp, " << frame << "\n";
+        text_ << "  mov QWORD PTR [rbp-" << offsetOf(statement->whenContextSymbol) << "], rdi\n";
+        emitCall("forx_defer_mark");
+        text_ << "  mov QWORD PTR [rbp-" << currentDeferMarkOffset_ << "], rax\n";
+
+        for (size_t i = 0; i < statement->whenCaptures.size(); ++i) {
+            const int symbol = statement->whenCaptures[i];
+            text_ << "  mov r11, QWORD PTR [rbp-" << offsetOf(statement->whenContextSymbol) << "]\n"
+                  << "  mov rax, QWORD PTR [r11+" << ((i + 1) * 8) << "]\n"
+                  << "  mov QWORD PTR [rbp-" << offsetOf(symbol) << "], rax\n";
+        }
+
+        text_ << "  mov r11, QWORD PTR [rbp-" << offsetOf(statement->whenContextSymbol) << "]\n"
+              << "  mov rdi, QWORD PTR [r11]\n";
+        emitCall("forx_container_result");
+        text_ << "  mov QWORD PTR [rbp-" << offsetOf(statement->whenValueSymbol) << "], rax\n";
+
+        activeScopeSymbols_.push_back(statement->whenScopeSymbols);
+        for (const auto& child : statement->body) genStmt(child);
+        activeScopeSymbols_.pop_back();
+
+        text_ << "  xor eax, eax\n";
+        emitPush("rax");
+        emitRunDefers();
+        emitClearCurrentSymbols();
+        emitPop("rax");
+        text_ << "  leave\n  ret\n";
     }
 
     void genStmt(const StmtPtr& s) {
@@ -2996,6 +3234,31 @@ private:
                 text_ << "  jmp " << start << "\n" << end << ":\n";
                 emitClearSymbols(s->scopeSymbols);
                 activeScopeSymbols_.pop_back();
+                break;
+            }
+            case Stmt::When: {
+                const int contextOffset = offsetOf(s->whenContextSymbol);
+                const int promiseOffset = offsetOf(s->whenSymbol);
+                const size_t contextBytes = (s->whenCaptures.size() + 1) * sizeof(uint64_t);
+                text_ << "  mov edi, 1\n  mov esi, " << contextBytes << "\n";
+                emitCall("forx_gc_calloc");
+                text_ << "  test rax, rax\n  jz __forx_alloc_panic\n";
+                text_ << "  mov QWORD PTR [rbp-" << contextOffset << "], rax\n";
+                genExpr(s->expr);
+                text_ << "  mov r11, QWORD PTR [rbp-" << contextOffset << "]\n"
+                      << "  mov QWORD PTR [r11], rax\n";
+                for (size_t i = 0; i < s->whenCaptures.size(); ++i) {
+                    text_ << "  mov rax, QWORD PTR [rbp-" << offsetOf(s->whenCaptures[i]) << "]\n"
+                          << "  mov r11, QWORD PTR [rbp-" << contextOffset << "]\n"
+                          << "  mov QWORD PTR [r11+" << ((i + 1) * 8) << "], rax\n";
+                }
+                text_ << "  mov rdi, QWORD PTR [rbp-" << promiseOffset << "]\n"
+                      << "  lea rsi, [rip+" << whenLabels_.at(s.get()) << "]\n"
+                      << "  mov rdx, QWORD PTR [rbp-" << contextOffset << "]\n";
+                emitCall("forx_container_when");
+                text_ << "  test eax, eax\n  jnz __forx_null_panic\n"
+                      << "  mov QWORD PTR [rbp-" << promiseOffset << "], 0\n"
+                      << "  mov QWORD PTR [rbp-" << contextOffset << "], 0\n";
                 break;
             }
             case Stmt::With: {
@@ -4772,6 +5035,8 @@ static std::string windowsAssembly(std::string assembly) {
         {"forx_container_is_finished", "forx_sysv_container_is_finished"},
         {"forx_container_result", "forx_sysv_container_result"},
         {"forx_container_finish", "forx_sysv_container_finish"},
+        {"forx_container_when", "forx_sysv_container_when"},
+        {"forx_container_when_wait_all", "forx_sysv_container_when_wait_all"},
         {"forx_container_cancel", "forx_sysv_container_cancel"},
         {"forx_container_release", "forx_sysv_container_release"},
         {"forx_gc_init", "forx_sysv_gc_init"},

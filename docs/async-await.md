@@ -72,6 +72,50 @@ std.println(await outer());
 Worker threads cooperatively execute queued work while waiting for nested tasks, so
 workers do not deadlock solely because they are all awaiting child tasks.
 
+## Non-blocking continuations with when
+
+Use `when promiseName { ... }` to register a continuation without blocking the
+current control flow:
+
+```forx
+import std;
+import time;
+
+async func openFile(path string) string {
+    time.sleep(100);
+    return path + "-contents";
+}
+
+var file string:promisse = openFile("file.txt");
+when file {
+    std.println(file);
+}
+std.println("main continues");
+```
+
+The `when` statement consumes the Promise handle. The body runs once the task has
+completed and its result is available. Execution continues after registration; it
+does not wait for the task. If the task has already completed when `when` is reached,
+the body runs immediately on the registering thread. Otherwise it runs on the
+completing worker thread. Registered continuations are drained before normal process
+shutdown, even when the function that registered them has already returned.
+
+Inside the body, the Promise variable's name is shadowed by a value of its resolved
+type. In the example, `file` is a `string` inside the block, not a Promise handle.
+The handle cannot also be awaited or registered with another `when`.
+
+Variables referenced by the body are captured when the statement is reached.
+Scalar values are copied as snapshots. Strings, arrays, and structs copy their
+managed reference, so the callback observes the same object. Mutating a captured
+struct or array from both the regular flow and a worker callback can create data
+races; coordinate shared mutable state explicitly.
+
+A `when` block may outlive its surrounding function because its captured values are
+stored in a GC-managed context. It can register another `when` for a Promise it
+creates locally. A callback cannot `return` from its registering function; use
+ordinary local control flow inside the block. If a conditional branch containing
+`when` is never executed, no continuation is registered.
+
 ## Struct methods and self
 
 Structs may define regular or async methods. The compiler supplies the receiver as the
