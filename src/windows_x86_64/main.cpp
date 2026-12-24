@@ -2644,7 +2644,7 @@ private:
                 s->whenLocalSymbols.push_back(s->whenContextSymbol);
                 break;
             }
-            case Stmt::With: {            case Stmt::With: {
+            case Stmt::With: {
                 Type ownerType = checkExpr(s->expr);
                 if (ownerType.pointers > 0 && ownerType.pointers == 1 && structs_.count(ownerType.base)) {
                     auto dereference = std::make_shared<Expr>();
