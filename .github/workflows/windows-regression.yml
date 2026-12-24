@@ -95,10 +95,42 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/string.fx > windows-string.out
           diff -u tests/expected/string.out windows-string.out
 
+      - name: Compile and run async and await regression on Windows
+        run: |
+          set -eux
+          bin/windows_x86_64/forx.exe run tests/async.fx > windows-async.out
+          diff -u tests/expected/async.out windows-async.out
+
+      - name: Compile and run struct method and derived type regressions on Windows
+        run: |
+          set -eux
+          failures=0
+          for name in struct-methods-sync struct-methods-async struct-methods-async-const async-struct-parameter struct-methods derived-types; do
+            set +e
+            FORX_VERBOSE=1 bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out" 2> "windows-$name.err"
+            status=$?
+            set -e
+            echo "$name exit status: $status"
+            cat "windows-$name.err" >&2
+            cat "windows-$name.out"
+            if [ "$status" -ne 0 ]; then
+              failures=1
+              continue
+            fi
+            if ! diff -u "tests/expected/$name.out" "windows-$name.out"; then failures=1; fi
+          done
+          if [ "$failures" -ne 0 ]; then exit 1; fi
+          for name in nested-promise nested-promise-alias; do
+            if bin/windows_x86_64/forx.exe run "tests/negative/$name.fx" > /dev/null 2>&1; then
+              echo "Expected $name to be rejected." >&2
+              exit 1
+            fi
+          done
+
       - name: Test per-user Windows installation and uninstallation
         run: |
           set -eux
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./install.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
-          powershell.exe -NoProfile -Command "& '\$env:RUNNER_TEMP\\Forx-Install-Test\\forx.exe' --version; if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }"
+          powershell.exe -NoProfile -Command '$exe = Join-Path $env:RUNNER_TEMP "Forx-Install-Test\forx.exe"; & $exe --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }'
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./uninstall.ps1 -InstallPath "$RUNNER_TEMP/Forx-Install-Test"
-          powershell.exe -NoProfile -Command "if (Test-Path -LiteralPath '\$env:RUNNER_TEMP\\Forx-Install-Test') { exit 1 }"
+          powershell.exe -NoProfile -Command 'if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP "Forx-Install-Test")) { exit 1 }'

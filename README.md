@@ -29,7 +29,7 @@ The project manager `frx` handles initialization, dependency installation, libra
 - **Native output**: Compiles to real x86-64 machine code, with constant folding, specialized scalar comparisons, and local code-generation optimizations.
 - **Simple memory model**: Automatic garbage collection + optional early release with `trash`. No manual `free` for ordinary data.
 - **Small, focused language**: Easy to learn. Clear separation between builtin core and installable libraries.
-- **Practical standard library pieces**: File I/O, dynamic arrays, blocking time delays through the builtin `time` namespace, byte-oriented string utilities and bounded regular expressions through `string` / `string.regex`, basic networking (sockets + minimal HTTP server), and optional math/os/curl modules.
+- **Practical standard library pieces**: File I/O, dynamic arrays, blocking time delays through the builtin `time` namespace, byte-oriented string utilities and bounded regular expressions through `string` / `string.regex`, native async functions and struct methods with `T:promisse` and `await`, basic networking (sockets + minimal HTTP server), and optional math/os/curl modules.
 - **Fast iteration**: `forx run` / `frx run` compile and execute quickly for small programs.
 - **Open source**: MIT licensed.
 
@@ -168,6 +168,8 @@ trash target;
 - Types: `int`, `float64`, `bool`, `string`, `error`, arrays (`int[]`), structs, pointers (`*int`).
 - Declarations: `var name type = value;`. Empty declarations reserve storage.
 - Control flow: `if` / `else if` / `else`, `while`, `for`, `break`, `continue`, and `compare` cases.
+- Struct methods: each method receives its instance through implicit `self`.
+- Derived types: `type Name = ExistingType;` declares a transparent type alias.
 - Struct access: `with` blocks can promote fields or expose them through an `as` alias.
 - Runtime errors: `try` / `catch` handles runtime traps, including arithmetic and null errors.
 - Cleanup: `defer` for end-of-function calls, `trash` to release a value now.
@@ -229,7 +231,7 @@ Runs the builtin examples, the library examples (through `frx install`), and neg
 - [Libraries](docs/libraries.md)
 - [Memory model](docs/memory-model.md) · [Garbage collector](docs/garbage-collector.md) · [defer and trash](docs/defer-and-trash.md)
 - [Networking: net and net/http](docs/net.md)
-- [Time and sleep](docs/time.md) · [Strings and regular expressions](docs/string.md)
+- [Time and sleep](docs/time.md) · [Strings and regular expressions](docs/string.md) · [Async functions and promises](docs/async-await.md)
 - [Arrays and structs](docs/arrays-and-structs.md)
 - [Control flow, compare, and try/catch](docs/control-flow.md)
 - [Error table](docs/error-table.md)

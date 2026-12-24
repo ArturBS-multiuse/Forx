@@ -75,22 +75,26 @@ struct Type {
     int pointers = 0;
     bool array = false;
     int arrayDepth = 0;
+    std::shared_ptr<Type> futureInner = nullptr;
 
     int dimensions() const { return array ? std::max(1, arrayDepth) : 0; }
     bool operator==(const Type& other) const {
-        return base == other.base && pointers == other.pointers && dimensions() == other.dimensions();
+        if (base != other.base || pointers != other.pointers || dimensions() != other.dimensions()) return false;
+        if (base == "Future") return futureInner && other.futureInner && *futureInner == *other.futureInner;
+        return true;
     }
     bool operator!=(const Type& other) const { return !(*this == other); }
     bool isNumeric() const { return !array && pointers == 0 && (base == "int" || base == "float64"); }
     bool isPointer() const { return pointers > 0 || array; }
     bool isNullable() const {
-        return isPointer() || base == "File" || base == "Cont" || base == "ContRun" || base == "error" ||
+        return isPointer() || base == "File" || base == "Cont" || base == "ContRun" || base == "Future" || base == "error" ||
                (base != "int" && base != "float64" && base != "bool" && base != "string" && base != "void" && base != "null");
     }
     std::string str() const {
         std::string out;
         for (int i = 0; i < pointers; ++i) out += "*";
-        out += base;
+        if (base == "Future" && futureInner) out += futureInner->str() + ":promisse";
+        else out += base;
         for (int i = 0; i < dimensions(); ++i) out += "[]";
         return out;
     }
@@ -98,7 +102,7 @@ struct Type {
 
 static bool isKnownTypeName(const std::string& s) {
     return s == "int" || s == "float64" || s == "bool" || s == "string" || s == "void" ||
-           s == "File" || s == "any" || s == "error" || s == "Cont" || s == "ContRun";
+           s == "File" || s == "any" || s == "error" || s == "Cont" || s == "ContRun" || s == "Future";
 }
 
 struct Token {
@@ -242,7 +246,7 @@ using ExprPtr = std::shared_ptr<Expr>;
 using StmtPtr = std::shared_ptr<Stmt>;
 
 struct Expr {
-    enum Kind { IntLiteral, FloatLiteral, StringLiteral, BoolLiteral, ErrorCode, Name, Lambda, Unary, Binary, Call, Index, Member } kind;
+    enum Kind { IntLiteral, FloatLiteral, StringLiteral, BoolLiteral, ErrorCode, Name, Lambda, Unary, Await, Binary, Call, Index, Member } kind;
     std::string text;
     int64_t intValue = 0;
     double floatValue = 0.0;
@@ -306,8 +310,14 @@ struct Parameter {
     int symbol = -1;
 };
 
+struct Function;
 struct StructField { std::string name; Type type; size_t offset = 0; int line = 1, column = 1; };
-struct StructDef { std::string name; std::vector<StructField> fields; int line = 1, column = 1; };
+struct StructDef {
+    std::string name;
+    std::vector<StructField> fields;
+    std::vector<std::shared_ptr<Function>> methods;
+    int line = 1, column = 1;
+};
 
 struct Function {
     std::string name;
@@ -317,6 +327,8 @@ struct Function {
     bool explicitReturnType = false;
     bool hasValueReturn = false;
     bool isExtern = false;
+    bool isAsync = false;
+    std::string methodOwner;
     std::string externalSymbol;
     std::vector<StmtPtr> body;
     std::vector<int> symbols;
@@ -374,11 +386,19 @@ public:
                 }
                 consumeImportTerminator();
                 p.imports.push_back(std::move(imp));
+            } else if (match("type")) {
+                p.statements.push_back(parseTypeAlias(previous()));
             } else if (match("struct")) {
-                p.structs.push_back(parseStruct(previous()));
+                auto definition = parseStruct(previous());
+                for (const auto& method : definition.methods) p.functions.push_back(method);
+                p.structs.push_back(std::move(definition));
             } else if (match("extern")) {
                 consume("func", "expected 'func' after 'extern'");
                 p.functions.push_back(parseFunction(previous(), true));
+            } else if (match("async")) {
+                const Token asyncStart = previous();
+                consume("func", "expected 'func' after 'async'");
+                p.functions.push_back(parseFunction(asyncStart, false, true));
             } else if (match("func")) {
                 p.functions.push_back(parseFunction(previous()));
             } else {
@@ -437,23 +457,72 @@ private:
         t.base = advance().text;
         if (t.base == "vartype")
             throw CompileError("vartype is only valid in a vartype declaration", previous().line, previous().column);
+        if (t.base == "Future") {
+            consume("<", "expected '<' after Future");
+            Type inner = parseType();
+            consume(">", "expected '>' after Future result type");
+            if (inner.base == "Future") error("nested Future types are not supported");
+            t.futureInner = std::make_shared<Type>(std::move(inner));
+        }
         while (match("[")) {
             consume("]", "expected ']' after array type");
             t.array = true;
             ++t.arrayDepth;
         }
+        if (match(":")) {
+            if (!match("promisse")) error("expected 'promisse' after ':' in promise type");
+            if (t.base == "Future") error("nested promises are not supported");
+            Type resultType = std::move(t);
+            t = Type{"Future", 0};
+            t.futureInner = std::make_shared<Type>(std::move(resultType));
+        }
         return t;
+    }
+
+    StmtPtr parseTypeAlias(const Token& start) {
+        if (!checkKind(Token::Identifier)) error("expected a name after 'type'");
+        auto alias = std::make_shared<Stmt>();
+        alias->kind = Stmt::TypeAliasDecl;
+        alias->name = advance().text;
+        alias->line = start.line;
+        alias->column = start.column;
+        consume("=", "expected '=' in type declaration");
+        alias->declaredType = parseType();
+        alias->hasDeclaredType = true;
+        consume(";", "expected ';' after type declaration");
+        return alias;
     }
 
     StructDef parseStruct(const Token& start) {
         if (!checkKind(Token::Identifier)) error("expected struct name");
         StructDef def; def.name = advance().text; def.line = start.line; def.column = start.column;
         consume("{", "expected '{' after struct name");
+        auto addMethod = [&](const Token& methodStart, bool isAsync) {
+            auto method = parseFunction(methodStart, false, isAsync);
+            method->methodOwner = def.name;
+            Parameter selfParameter;
+            selfParameter.name = "self";
+            selfParameter.type.base = def.name;
+            method->params.insert(method->params.begin(), std::move(selfParameter));
+            def.methods.push_back(std::move(method));
+            match(";");
+        };
         while (!check("}") && !checkEnd()) {
-            if (!checkKind(Token::Identifier)) error("expected struct field name");
+            if (match("async")) {
+                Token methodStart = previous();
+                consume("func", "expected 'func' after 'async' in struct method");
+                addMethod(methodStart, true);
+                continue;
+            }
+            if (match("func")) {
+                addMethod(previous(), false);
+                continue;
+            }
+            if (!checkKind(Token::Identifier)) error("expected a struct field or method");
             Token field = advance();
             StructField f; f.name = field.text; f.line = field.line; f.column = field.column;
             f.type = parseType();
+            if (f.type.base == "Future") error("struct fields cannot contain promise handles");
             if (f.type.base == "void" && !f.type.array && f.type.pointers == 0) error("struct fields cannot have type void");
             consume(";", "expected ';' after struct field");
             def.fields.push_back(std::move(f));
@@ -462,13 +531,14 @@ private:
         return def;
     }
 
-    std::shared_ptr<Function> parseFunction(const Token& start, bool isExtern = false) {
+    std::shared_ptr<Function> parseFunction(const Token& start, bool isExtern = false, bool isAsync = false) {
         if (!checkKind(Token::Identifier)) error("expected function name");
         auto fn = std::make_shared<Function>();
         fn->name = advance().text;
         fn->module = module_;
         fn->line = start.line;
         fn->column = start.column;
+        fn->isAsync = isAsync;
         consume("(", "expected '(' after function name");
         if (!check(")")) {
             do {
@@ -789,6 +859,10 @@ private:
         return e;
     }
     ExprPtr parseUnary() {
+        if (match("await")) {
+            Token op = previous();
+            return expression(Expr::Await, op, parseUnary());
+        }
         if (match("!") || match("-") || match("+") || match("&") || match("*")) {
             Token op = previous();
             auto e = expression(Expr::Unary, op, parseUnary());
@@ -1241,8 +1315,12 @@ private:
         }
 
         visiting_.erase(key);
-        if (!isRoot && !program->statements.empty())
-            throw CompileError("imported modules may contain function declarations only", program->statements.front()->line, program->statements.front()->column);
+        if (!isRoot) {
+            for (const auto& statement : program->statements) {
+                if (statement->kind != Stmt::TypeAliasDecl)
+                    throw CompileError("imported modules may contain function and type declarations only", statement->line, statement->column);
+            }
+        }
         project_.ordered.push_back(program);
         return program;
     }
@@ -1255,19 +1333,13 @@ public:
     explicit SemanticAnalyzer(LoadedProject& project) : project_(project) {}
 
     void analyze() {
-        if (project_.root) {
-            for (const auto& stmt : project_.root->statements) {
-                if (stmt->kind == Stmt::TypeAliasDecl) {
-                    if (globalTypeAliases_.count(stmt->name))
-                        throw CompileError("duplicate vartype alias '" + stmt->name + "'", stmt->line, stmt->column);
-                    Type aliasType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
-                    bool declaredStruct = false;
-                    for (const auto& sourceProgram : project_.ordered)
-                        for (const auto& def : sourceProgram->structs) declaredStruct = declaredStruct || def.name == aliasType.base;
-                    if ((!knownTypeWithoutAliases(aliasType) && !declaredStruct) || aliasType.base == "void")
-                        throw CompileError("invalid vartype target '" + aliasType.str() + "'", stmt->line, stmt->column);
-                    globalTypeAliases_[stmt->name] = aliasType;
-                }
+        // Register all aliases before resolving them, so forward references work.
+        for (const auto& sourceProgram : project_.ordered) {
+            for (const auto& stmt : sourceProgram->statements) {
+                if (stmt->kind != Stmt::TypeAliasDecl) continue;
+                if (globalTypeAliases_.count(stmt->name))
+                    throw CompileError("duplicate type alias '" + stmt->name + "'", stmt->line, stmt->column);
+                globalTypeAliases_[stmt->name] = stmt->declaredType;
             }
         }
         for (const auto& program : project_.ordered) {
@@ -1278,12 +1350,27 @@ public:
                 std::unordered_set<std::string> names;
                 size_t offset = 0;
                 for (auto& field : layout.fields) {
+                    if (field.type.base == "Future")
+                        throw CompileError("struct fields cannot contain promise handles", field.line, field.column);
                     if (!names.insert(field.name).second) throw CompileError("duplicate field '" + field.name + "'", field.line, field.column);
                     if (field.type.base == "void" && !field.type.array && field.type.pointers == 0)
                         throw CompileError("struct field cannot have type void", field.line, field.column);
                     field.offset = offset; offset += 8;
                 }
                 structs_[layout.name] = std::move(layout);
+            }
+        }
+        for (const auto& sourceProgram : project_.ordered) {
+            for (const auto& stmt : sourceProgram->statements) {
+                if (stmt->kind != Stmt::TypeAliasDecl) continue;
+                Type aliasType = resolveAliasType(stmt->declaredType, stmt->line, stmt->column);
+                if (aliasType.base == stmt->name)
+                    throw CompileError("type alias cannot refer to itself", stmt->line, stmt->column);
+                if (aliasType.base == "Future" && aliasType.futureInner && aliasType.futureInner->base == "Future")
+                    throw CompileError("nested promises are not supported, including through type aliases", stmt->line, stmt->column);
+                if (!knownTypeWithoutAliases(aliasType) || aliasType.base == "void")
+                    throw CompileError("invalid type alias target '" + aliasType.str() + "'", stmt->line, stmt->column);
+                globalTypeAliases_[stmt->name] = aliasType;
             }
         }
         for (const auto& pair : structs_) {
@@ -1333,7 +1420,7 @@ public:
         auto it = symbolTypes_.find(symbol);
         if (it == symbolTypes_.end()) return false;
         const Type& t = it->second;
-        if (t.base == "File" || t.base == "Cont" || t.base == "ContRun") return false;
+        if (t.base == "File" || t.base == "Cont" || t.base == "ContRun" || t.base == "Future") return false;
         return t.isPointer() || t.base == "string" || t.base == "any" || structs_.count(t.base) != 0;
     }
     bool isPointerParameter(int symbol) const { return pointerParameters_.count(symbol) != 0; }
@@ -1355,6 +1442,7 @@ private:
     std::unordered_map<int, Type> symbolTypes_;
     std::unordered_map<int, size_t> symbolStorageBytes_;
     std::unordered_set<int> pointerParameters_;
+    std::unordered_set<int> consumedFutureSymbols_;
     std::vector<int> mainSymbols_;
     int nextSymbol_ = 0;
     std::string currentModule_;
@@ -1363,7 +1451,8 @@ private:
     int loopDepth_ = 0;
 
     std::string functionKey(const Function& fn) const {
-        return fn.module.empty() ? fn.name : fn.module + "." + fn.name;
+        const std::string scopedName = fn.methodOwner.empty() ? fn.name : fn.methodOwner + "." + fn.name;
+        return fn.module.empty() ? scopedName : fn.module + "." + scopedName;
     }
     [[noreturn]] void fail(const std::string& message, int line, int column) const {
         throw CompileError(message, line, column);
@@ -1414,6 +1503,8 @@ private:
     }
     Type resolveAliasType(const Type& input, int line, int column) const {
         Type result = input;
+        if (result.base == "Future" && result.futureInner)
+            result.futureInner = std::make_shared<Type>(resolveAliasType(*result.futureInner, line, column));
         std::unordered_set<std::string> seen;
         while (globalTypeAliases_.count(result.base)) {
             if (!seen.insert(result.base).second) fail("cyclic vartype alias '" + result.base + "'", line, column);
@@ -1428,6 +1519,8 @@ private:
         return result;
     }
     bool knownTypeWithoutAliases(const Type& t) const {
+        if (t.base == "Future") return t.pointers == 0 && !t.array && t.futureInner &&
+            knownTypeWithoutAliases(*t.futureInner);
         return isKnownTypeName(t.base) || structs_.count(t.base) != 0;
     }
     bool knownType(const Type& t) const {
@@ -1453,12 +1546,23 @@ private:
         for (auto& p : fn->params) {
             if (!paramNames.insert(p.name).second) fail("duplicate parameter '" + p.name + "'", fn->line, fn->column);
             p.type = resolveAliasType(p.type, fn->line, fn->column);
+            if (p.type.base == "Future")
+                fail("Future values cannot be passed as function parameters in this release", fn->line, fn->column);
             if (!knownType(p.type) && p.type.base != "null") fail("unknown parameter type '" + p.type.str() + "'", fn->line, fn->column);
             p.symbol = declareSymbol(p.name, p.type, fn->line, fn->column);
             if (p.type.pointers > 0) pointerParameters_.insert(p.symbol);
         }
         if (!fn->explicitReturnType) fn->returnType = {"$unknown", 0};
         else fn->returnType = resolveAliasType(fn->returnType, fn->line, fn->column);
+        if (!fn->isAsync && fn->returnType.base == "Future")
+            fail("only async functions can create Future<T> return values", fn->line, fn->column);
+        if (fn->isAsync) {
+            if (fn->isExtern) fail("external functions cannot be async", fn->line, fn->column);
+            if (!fn->explicitReturnType)
+                fail("async functions require an explicit return type", fn->line, fn->column);
+            if (fn->returnType.base == "Future")
+                fail("async functions cannot return a promise type", fn->line, fn->column);
+        }
         if (fn->isExtern) {
             auto ffiSafe = [](const Type& t) {
                 return t.base != "any" && t.base != "ContRun" && t.base != "void";
@@ -1536,12 +1640,27 @@ private:
                     }
                     fail("unknown variable '" + e->text + "'", e->line, e->column);
                 }
+                if (sym->type.base == "Future" && consumedFutureSymbols_.count(sym->id))
+                    fail("Future values are single-use and have already been awaited", e->line, e->column);
                 e->symbol = sym->id;
                 e->type = sym->type;
                 return e->type;
             }
+            case Expr::Await: {
+                Type future = checkExpr(e->left);
+                if (future.base != "Future" || !future.futureInner)
+                    fail("await expects a Future<T> value", e->line, e->column);
+                if (e->left && e->left->kind == Expr::Name && e->left->symbol >= 0) {
+                    if (!consumedFutureSymbols_.insert(e->left->symbol).second)
+                        fail("Future values are single-use and have already been awaited", e->line, e->column);
+                }
+                e->type = *future.futureInner;
+                return e->type;
+            }
             case Expr::Unary: {
                 Type value = checkExpr(e->left);
+                if (value.base == "Future")
+                    fail("Future handles cannot be referenced or dereferenced; await the original variable", e->line, e->column);
                 if (e->text == "-") {
                     if (!value.isNumeric()) fail("unary '-' requires a numeric value", e->line, e->column);
                     e->type = value;
@@ -1574,6 +1693,8 @@ private:
             case Expr::Binary: {
                 Type left = checkExpr(e->left);
                 Type right = checkExpr(e->right);
+                if (left.base == "Future" || right.base == "Future")
+                    fail("Future values can only be consumed with await", e->line, e->column);
                 const std::string& op = e->text;
                 if (op == "+" && left.base == "string" && right.base == "string" &&
                     left.pointers == 0 && right.pointers == 0 && !left.array && !right.array) {
@@ -1649,6 +1770,9 @@ private:
         }
         std::vector<Type> argTypes;
         for (const auto& arg : e->args) argTypes.push_back(checkExpr(arg));
+        for (const Type& argumentType : argTypes)
+            if (argumentType.base == "Future")
+                fail("Future values cannot be passed as function arguments; await them first", e->line, e->column);
 
         if (name.rfind("string.", 0) == 0) {
             if (!project_.stringImported)
@@ -1943,6 +2067,40 @@ private:
             return e->type;
         }
 
+        bool structMethodCall = false;
+        std::string structMethodName;
+        const size_t methodDot = name.rfind('.');
+        if (methodDot != std::string::npos && name.find('.') == methodDot) {
+            const std::string receiverName = name.substr(0, methodDot);
+            const std::string methodName = name.substr(methodDot + 1);
+            SymbolInfo* receiver = findSymbol(receiverName);
+            if (receiver && receiver->type.pointers == 0 && !receiver->type.array &&
+                structs_.count(receiver->type.base) != 0) {
+                std::string methodKey;
+                for (const auto& candidate : functions_) {
+                    const Function& method = *candidate.second;
+                    if (method.methodOwner == receiver->type.base && method.name == methodName) {
+                        methodKey = candidate.first;
+                        break;
+                    }
+                }
+                if (!methodKey.empty()) {
+                    auto receiverExpr = std::make_shared<Expr>();
+                    receiverExpr->kind = Expr::Name;
+                    receiverExpr->text = receiverName;
+                    receiverExpr->symbol = receiver->id;
+                    receiverExpr->type = receiver->type;
+                    receiverExpr->line = e->line;
+                    receiverExpr->column = e->column;
+                    e->args.insert(e->args.begin(), receiverExpr);
+                    argTypes.insert(argTypes.begin(), receiver->type);
+                    name = methodKey;
+                    structMethodCall = true;
+                    structMethodName = methodName;
+                }
+            }
+        }
+
         std::string resolved;
         if (name.find('.') != std::string::npos) {
             resolved = name;
@@ -1957,10 +2115,14 @@ private:
             auto dot = resolved.find('.');
             std::string mod = resolved.substr(0, dot);
             auto selection = project_.selectiveImports.find(mod);
-            if (!project_.fullImports.count(mod) && selection != project_.selectiveImports.end() && !selection->second.empty() && !selection->second.count(resolved.substr(dot + 1)))
-                fail("function '" + resolved + "' was not imported; import '" + mod + "/" + resolved.substr(dot + 1) + "' or the whole module", e->line, e->column);
+            const std::string importedName = structMethodCall ? structMethodName : resolved.substr(dot + 1);
+            if (!project_.fullImports.count(mod) && selection != project_.selectiveImports.end() && !selection->second.empty() && !selection->second.count(importedName))
+                fail("function '" + resolved + "' was not imported; import '" + mod + "/" + importedName + "' or the whole module", e->line, e->column);
         }
         const auto& fn = *found->second;
+        for (const Type& argType : argTypes)
+            if (argType.base == "Future")
+                fail("Future values cannot be passed as function arguments; await them first", e->line, e->column);
         if (argTypes.size() != fn.params.size())
             fail("function '" + name + "' expects " + std::to_string(fn.params.size()) + " argument(s), got " + std::to_string(argTypes.size()), e->line, e->column);
         if (argTypes.size() > 6) fail("function calls are limited to six arguments in this beta", e->line, e->column);
@@ -1978,8 +2140,15 @@ private:
             }
         }
         if (fn.returnType.base == "$unknown") fail("return type of '" + name + "' is not known yet; add an explicit return type or move its definition earlier", e->line, e->column);
+        const Type callReturnType = resolveAliasType(fn.returnType, e->line, e->column);
         e->resolvedName = resolved;
-        e->type = fn.returnType;
+        if (fn.isAsync) {
+            project_.containerUsed = true;
+            e->type = Type{"Future", 0};
+            e->type.futureInner = std::make_shared<Type>(callReturnType);
+        } else {
+            e->type = callReturnType;
+        }
         return e->type;
     }
 
@@ -2000,6 +2169,10 @@ private:
                 Type t;
                 if (s->expr) {
                     Type init = checkExpr(s->expr);
+                    if (init.base == "Future" && s->expr->kind == Expr::Name)
+                        fail("Future values cannot be copied; initialize a new Future from an async call", s->line, s->column);
+                    if (init.base == "Future" && s->hasDeclaredType && s->declaredType.base == "any")
+                        fail("Future values cannot be boxed into any", s->line, s->column);
                     if (s->hasDeclaredType) {
                         t = resolveAliasType(s->declaredType, s->line, s->column);
                         if (init != t && !(init.base == "null" && t.isNullable()) && t.base != "any")
@@ -2007,6 +2180,13 @@ private:
                     } else t = init;
                 } else t = s->declaredType;
                 t = resolveAliasType(t, s->line, s->column);
+                if (t.base == "Future") {
+                    if (!s->expr || s->expr->kind != Expr::Call)
+                        fail("Future<T> variables must be initialized directly from an async function call", s->line, s->column);
+                    auto asyncTarget = functions_.find(s->expr->resolvedName);
+                    if (asyncTarget == functions_.end() || !asyncTarget->second->isAsync)
+                        fail("Future<T> variables must be initialized from an async function", s->line, s->column);
+                }
                 if ((t.base == "void" && !t.array && t.pointers == 0) || t.base == "$unknown") fail("invalid variable type for '" + s->name + "'", s->line, s->column);
                 if (!knownType(t)) fail("unknown variable type '" + t.str() + "'", s->line, s->column);
                 s->declaredType = t;
@@ -2034,17 +2214,23 @@ private:
                 }
                 break;
             }
-            case Stmt::AliasDecl:
+            case Stmt::AliasDecl: {
+                SymbolInfo* source = findSymbol(s->op);
+                if (source && source->type.base == "Future")
+                    fail("Future values cannot be aliased; use await on the original variable", s->line, s->column);
                 s->symbol = declareAlias(s->name, s->op, s->line, s->column);
                 break;
+            }
             case Stmt::TypeAliasDecl:
                 if (inFunction_ || scopes_.size() > 1)
-                    fail("vartype aliases must be declared at top level", s->line, s->column);
+                    fail("type aliases must be declared at top level", s->line, s->column);
                 // Top-level aliases are registered before semantic analysis so they are available to functions.
                 break;
             case Stmt::Assign: {
                 Type target = checkLValue(s->expr);
                 Type value = checkExpr(s->expr2);
+                if (target.base == "Future" || value.base == "Future")
+                    fail("Future values cannot be reassigned; initialize them directly from an async call", s->line, s->column);
                 if (s->op == "=") {
                     if (target != value && !(value.base == "null" && target.isNullable()) && target.base != "any")
                         fail("cannot assign " + value.str() + " to " + target.str(), s->line, s->column);
@@ -2059,7 +2245,12 @@ private:
                 if (t.base != "int" || t.pointers) fail("increment and decrement require an int variable", s->line, s->column);
                 break;
             }
-            case Stmt::ExprStmt: checkExpr(s->expr); break;
+            case Stmt::ExprStmt: {
+                Type value = checkExpr(s->expr);
+                if (value.base == "Future")
+                    fail("async calls must be awaited or stored in a Future<T> variable", s->line, s->column);
+                break;
+            }
             case Stmt::Defer: {
                 if (!s->expr || s->expr->kind != Expr::Call || !s->expr->left || s->expr->left->kind != Expr::Name)
                     fail("defer requires a direct named function call", s->line, s->column);
@@ -2073,12 +2264,14 @@ private:
             case Stmt::Trash: {
                 if (!s->expr) fail("trash requires a value", s->line, s->column);
                 Type discarded = checkExpr(s->expr);
+                if (discarded.base == "Future") fail("Future values must be awaited, not discarded", s->line, s->column);
                 if (discarded.base == "void") fail("trash cannot discard a void expression", s->line, s->column);
                 break;
             }
             case Stmt::Return: {
                 if (!inFunction_) fail("return cannot be used at the top level", s->line, s->column);
                 Type value = s->expr ? checkExpr(s->expr) : Type{"void", 0};
+                if (value.base == "Future") fail("functions cannot return Future values; await the Future first", s->line, s->column);
                 currentFunction_->hasValueReturn = currentFunction_->hasValueReturn || (s->expr != nullptr);
                 if (currentFunction_->returnType.base == "$unknown") currentFunction_->returnType = value;
                 else if (currentFunction_->returnType.base == "any") {
@@ -2372,8 +2565,18 @@ private:
     void emitClearSymbols(const std::vector<int>& symbols) {
         std::unordered_set<int> cleared;
         for (int symbol : symbols) {
-            if (!cleared.insert(symbol).second || !sema_.isManagedReferenceSymbol(symbol)) continue;
-            text_ << "  mov QWORD PTR [rbp-" << offsetOf(symbol) << "], 0\n";
+            if (!cleared.insert(symbol).second) continue;
+            const int offset = offsetOf(symbol);
+            if (sema_.symbolType(symbol).base == "Future") {
+                const std::string skipRelease = newLabel("future_released");
+                text_ << "  mov rdi, QWORD PTR [rbp-" << offset << "]\n";
+                text_ << "  test rdi, rdi\n  jz " << skipRelease << "\n";
+                emitCall("forx_container_release");
+                text_ << "  mov QWORD PTR [rbp-" << offset << "], 0\n" << skipRelease << ":\n";
+                continue;
+            }
+            if (!sema_.isManagedReferenceSymbol(symbol)) continue;
+            text_ << "  mov QWORD PTR [rbp-" << offset << "], 0\n";
         }
     }
 
@@ -2393,7 +2596,9 @@ private:
         activeTryHandlerSymbols_.clear();
         activeScopeSymbols_.clear();
         const int frame = frameSize(assignedFrameBytes_ + 8);
-        const std::string label = functionLabel(fn.module.empty() ? fn.name : fn.module + "." + fn.name);
+        const std::string scopedName = fn.methodOwner.empty() ? fn.name : fn.methodOwner + "." + fn.name;
+        const std::string qualifiedName = fn.module.empty() ? scopedName : fn.module + "." + scopedName;
+        const std::string label = functionLabel(qualifiedName);
         returnLabel_ = newLabel("return");
         text_ << ".globl " << label << "\n.type " << label << ", @function\n" << label << ":\n";
         text_ << "  push rbp\n  mov rbp, rsp\n";
@@ -2436,6 +2641,8 @@ private:
         emitClearCurrentSymbols();
         emitCall("forx_gc_shutdown");
         emitPop("rax");
+        // Successful program exit is independent of values returned by cleanup helpers.
+        text_ << "  xor eax, eax\n";
         text_ << "  leave\n  ret\n.size main, .-main\n";
     }
 
@@ -2449,6 +2656,11 @@ private:
                 break;
             case Stmt::VarDecl: {
                 int off = offsetOf(s->symbol);
+                // Initialize Future slots before scheduling. If task allocation fails
+                // and a surrounding try/catch handles the panic, scope cleanup must
+                // never interpret uninitialized stack bytes as a task handle.
+                if (s->expr && s->expr->type.base == "Future")
+                    text_ << "  mov QWORD PTR [rbp-" << off << "], 0\n";
                 if (s->expr) {
                     if (s->declaredType.base == "any" && s->expr->type.base != "any" && s->expr->type.base != "null") genAnyBox(s->expr);
                     else genExpr(s->expr);
@@ -2881,6 +3093,9 @@ private:
                     text_ << "  lea rax, [rip+" << label << "]\n";
                 } else text_ << "  mov rax, QWORD PTR [rbp-" << offsetOf(e->symbol) << "]\n";
                 break;
+            case Expr::Await:
+                genAwait(e);
+                break;
             case Expr::Unary:
                 if (e->text == "&") {
                     if (e->dereferenceSyntax) {
@@ -3052,6 +3267,10 @@ private:
         const Function* targetFunction = nullptr;
         auto targetIt = sema_.functions().find(name);
         if (targetIt != sema_.functions().end()) targetFunction = targetIt->second.get();
+        if (targetFunction && targetFunction->isAsync) {
+            genAsyncCall(targetFunction, e);
+            return;
+        }
         if (targetFunction && targetFunction->isExtern) {
             // System V ABI: integer-like arguments go to rdi..r9 and float64 arguments to xmm0..xmm7.
             // Floats are held as bit patterns in rax, so they are moved with movq.
@@ -3087,6 +3306,48 @@ private:
         }
         if (targetFunction && targetFunction->isExtern) emitCall(targetFunction->externalSymbol);
         else emitCall(functionLabel(name));
+    }
+
+    void genAsyncCall(const Function* target, const ExprPtr& e) {
+        const size_t slots = std::max<size_t>(1, e->args.size());
+        const size_t bytes = slots * 8;
+        text_ << "  sub rsp, " << bytes << "\n";
+        stackDepth_ += static_cast<int>(bytes);
+        for (size_t i = 0; i < e->args.size(); ++i) {
+            if (target && i < target->params.size() && target->params[i].type.base == "any" &&
+                e->args[i]->type.base != "any" && e->args[i]->type.base != "null")
+                genAnyBox(e->args[i]);
+            else
+                genExpr(e->args[i]);
+            text_ << "  mov QWORD PTR [rsp+" << (i * 8) << "], rax\n";
+        }
+        text_ << "  lea rdi, [rip+" << functionLabel(e->resolvedName) << "]\n";
+        text_ << "  mov esi, " << e->args.size() << "\n  mov rdx, rsp\n";
+        emitCall("forx_container_run");
+        text_ << "  add rsp, " << bytes << "\n";
+        stackDepth_ -= static_cast<int>(bytes);
+        text_ << "  test rax, rax\n  jz __forx_alloc_panic\n";
+    }
+
+    void genAwait(const ExprPtr& e) {
+        genExpr(e->left);
+        text_ << "  test rax, rax\n  jz __forx_null_panic\n";
+        emitPush("rax");
+        text_ << "  mov rdi, QWORD PTR [rsp]\n";
+        emitCall("forx_container_wait");
+        text_ << "  test eax, eax\n  jnz __forx_null_panic\n";
+        text_ << "  mov rdi, QWORD PTR [rsp]\n";
+        emitCall("forx_container_result");
+        emitPush("rax");
+        text_ << "  mov rdi, QWORD PTR [rsp+8]\n";
+        emitCall("forx_container_release");
+        emitPop("rax");
+        text_ << "  add rsp, 8\n";
+        stackDepth_ -= 8;
+        if (e->left && e->left->kind == Expr::Name && e->left->symbol >= 0) {
+            text_ << "  mov QWORD PTR [rbp-" << offsetOf(e->left->symbol) << "], 0\n";
+        }
+        if (e->type.base == "void") text_ << "  xor eax, eax\n";
     }
 
     void genContainerCall(const std::string& method, const ExprPtr& e) {

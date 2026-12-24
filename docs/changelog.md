@@ -35,6 +35,10 @@
 - Add millisecond-based blocking `sleep`, `delay`, and `sleepMs` entry points.
 - Add builtin `string` utilities for byte length, substring, search, trimming, case conversion, and literal replacement.
 - Add builtin `string.regex` matching, search, and global replacement with a bounded, documented regex subset.
+- Add native `async func` declarations, typed `T:promisse` handles, and the `await` expression on Linux and Windows.
+- Schedule async functions and async struct methods on the bounded worker pool, support nested awaits, and release unawaited tasks at scope exit.
+- Add implicit struct-method receivers through `self`, transparent `type Name = ExistingType;` aliases, and scalar `float64` async arguments/results.
+- Root completed asynchronous results in the garbage collector; make worker allocations collectible again when the task pool becomes idle.
 - Support namespace aliases and selective imports for both string modules.
-- Add Linux and Windows regression coverage, including missing-import negative tests.
-- Async/await, Promise/Future, masks, contextual `self`, regex captures/groups/alternation, and non-blocking sleep remain planned work.
+- Add Linux and Windows regression coverage for time, string, regex, async/await, and compile-time errors.
+- Promise chaining, cancellation, async I/O, transformation masks, and advanced regex constructs remain unsupported.

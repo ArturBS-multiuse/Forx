@@ -1,6 +1,6 @@
 # Known limitations (Forx 1.3.00)
 
-- **Platform.** The prebuilt release targets Linux x86-64 only.
+- **Platform.** Native compiler/runtime targets are Linux x86-64 and Windows x86-64. Other operating systems and architectures are unsupported.
 - **Native code needs frx.** `forx run` and `forx build` on a file that imports a library do not compile the library's C sources. Use `frx run` or `frx build`.
 - **Garbage collection.** The collector is conservative and automatic. `trash` is the only manual release. A programmer-tunable "semi-automatic" mode is not implemented.
 - **Pointers.** Pointer safety is not verified; invalid use can corrupt memory.
@@ -26,6 +26,23 @@ classes, anchors, and greedy `*`, `+`, and `?` quantifiers. Groups, alternation,
 counted quantifiers, captures, lookarounds, backreferences, flags, and Unicode
 character properties are not implemented. Patterns longer than 4,096 bytes are rejected, and matching has a fixed step budget.
 
-Native asynchronous execution (`async`/`await`), Promise/Future values and
-continuations, contextual `self`, transformation masks, and non-blocking
-`time.sleepAsync` remain planned work and are not implemented.
+Native `async func`, typed `T:promisse`, and `await` are implemented using the
+four-worker task pool. Promise handles are single-use; unawaited handles are
+joined and released when their containing scope exits. `await` blocks the
+current thread until the result is ready. Async scalar `float64` parameters
+and return values are supported. Promise chaining, cancellation, async I/O,
+and non-blocking `time.sleepAsync` are not implemented. Promise handles
+cannot be copied, aliased, passed as arguments, stored in structs, or boxed
+into `any`. Runtime traps that escape an async function are not converted
+into a promise error value; handle expected failures inside the async function.
+
+Worker allocations are protected while at least one task is queued or running.
+When the pool becomes idle, those objects become eligible for ordinary GC
+tracing; completed task results remain rooted until their promise handles are
+released. This avoids permanently pinning allocations made on worker threads.
+
+Struct methods with implicit `self` and transparent derived type aliases are
+supported. Transformation masks remain undefined in the language specification:
+the repository contains no grammar, transformation rules, or examples from
+which to implement a compatible feature. They are intentionally not conflated
+with bitwise masks.
