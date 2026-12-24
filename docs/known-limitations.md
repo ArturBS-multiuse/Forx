@@ -26,15 +26,21 @@ classes, anchors, and greedy `*`, `+`, and `?` quantifiers. Groups, alternation,
 counted quantifiers, captures, lookarounds, backreferences, flags, and Unicode
 character properties are not implemented. Patterns longer than 4,096 bytes are rejected, and matching has a fixed step budget.
 
-Native `async func`, typed `T:promisse`, and `await` are implemented using the
-four-worker task pool. Promise handles are single-use; unawaited handles are
-joined and released when their containing scope exits. `await` blocks the
-current thread until the result is ready. Async scalar `float64` parameters
-and return values are supported. Promise chaining, cancellation, async I/O,
-and non-blocking `time.sleepAsync` are not implemented. Promise handles
-cannot be copied, aliased, passed as arguments, stored in structs, or boxed
-into `any`. Runtime traps that escape an async function are not converted
-into a promise error value; handle expected failures inside the async function.
+Native `async func`, typed `T:promisse`, `await`, and non-blocking `when`
+continuations use the four-worker task pool. Promise handles are single-use;
+they are consumed by either `await` or `when`. Unawaited handles are joined
+and released when their containing scope exits. `await` blocks the current
+thread; `when` registers a callback and lets the regular flow continue.
+Callbacks can outlive the function that registered them, and registered
+callbacks are drained before process shutdown. Scalar captures are snapshots;
+managed references to strings, arrays, and structs retain the same object.
+Concurrent mutation of captured mutable objects is the programmer's
+responsibility. Async scalar `float64` parameters and return values are
+supported. Async file/network I/O and non-blocking `time.sleepAsync` are not
+implemented. Promise handles cannot be copied, aliased, passed as arguments,
+stored in structs, or boxed into `any`. Runtime traps that escape an async
+function are not converted into a promise error value; handle expected
+failures inside the async function.
 
 Worker allocations are protected while at least one task is queued or running.
 When the pool becomes idle, those objects become eligible for ordinary GC

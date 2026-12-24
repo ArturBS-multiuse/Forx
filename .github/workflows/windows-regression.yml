@@ -107,6 +107,20 @@ jobs:
           bin/windows_x86_64/forx.exe run tests/async.fx > windows-async.out
           diff -u tests/expected/async.out windows-async.out
 
+      - name: Compile and run Promise continuation regressions on Windows
+        run: |
+          set -eux
+          for name in when when-immediate async-branches self-nested-method; do
+            bin/windows_x86_64/forx.exe run "tests/$name.fx" > "windows-$name.out"
+            diff -u "tests/expected/$name.out" "windows-$name.out"
+          done
+          for name in when-not-promise when-used-twice when-loop-reuse; do
+            if bin/windows_x86_64/forx.exe run "tests/negative/$name.fx" > /dev/null 2>&1; then
+              echo "Expected $name to be rejected." >&2
+              exit 1
+            fi
+          done
+
       - name: Compile and run struct method and derived type regressions on Windows
         run: |
           set -eux

@@ -31,6 +31,13 @@
 
 ## 1.3.00 (development)
 
+- Add `when promise { ... }` as a non-blocking, single-use Promise continuation with GC-managed captures and shutdown draining.
+- Allow continuation blocks to shadow the Promise name with its resolved result value.
+- Fix nested struct-method receiver resolution for chains such as `self.child.add()`.
+- Track Promise consumption across mutually exclusive `if/else` branches and reject unsafe repeated consumption from loops.
+- Simplify `with` block parsing and cover its receiver lifetime when captured by `when`.
+- Add cross-platform regressions for deferred and immediate continuations, captured `self`, nested methods, and Promise flow.
+
 - Introduce the builtin `time` namespace on Linux x86-64 and Windows x86-64.
 - Add millisecond-based blocking `sleep`, `delay`, and `sleepMs` entry points.
 - Add builtin `string` utilities for byte length, substring, search, trimming, case conversion, and literal replacement.

@@ -143,6 +143,24 @@ else
 fi
 rm -f "$async_actual" "$async_error"
 
+# Promise continuations, already-resolved promises, branch-sensitive await, and nested self methods.
+for name in when when-immediate async-branches self-nested-method; do
+  actual=$(mktemp)
+  error=$(mktemp)
+  if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/$name.fx" > "$actual" 2> "$error"; then
+    if cmp -s "$ROOT/tests/expected/$name.out" "$actual"; then
+      note_pass
+    else
+      diff -u "$ROOT/tests/expected/$name.out" "$actual" || true
+      note_fail "$name output"
+    fi
+  else
+    cat "$error"
+    note_fail "$name runtime"
+  fi
+  rm -f "$actual" "$error"
+done
+
 # Struct methods, implicit self, and transparent derived type aliases.
 for name in struct-methods struct-methods-sync struct-methods-async struct-methods-async-const async-struct-parameter derived-types; do
   actual=$(mktemp)

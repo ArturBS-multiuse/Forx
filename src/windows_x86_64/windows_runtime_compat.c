@@ -40,6 +40,8 @@ extern int forx_container_is_running(void *);
 extern int forx_container_is_finished(void *);
 extern uint64_t forx_container_result(void *);
 extern int forx_container_finish(void *, void *);
+extern int forx_container_when(void *, void *, void *);
+extern int forx_container_when_wait_all(void);
 extern int forx_container_cancel(void *);
 extern int forx_container_release(void *);
 
@@ -283,6 +285,8 @@ BRIDGE(int, container_is_running, (void *handle), (handle))
 BRIDGE(int, container_is_finished, (void *handle), (handle))
 BRIDGE(uint64_t, container_result, (void *handle), (handle))
 BRIDGE(int, container_finish, (void *handle, void *callback), (handle, callback))
+BRIDGE(int, container_when, (void *handle, void *callback, void *context), (handle, callback, context))
+BRIDGE(int, container_when_wait_all, (void), ())
 BRIDGE(int, container_cancel, (void *handle), (handle))
 BRIDGE(int, container_release, (void *handle), (handle))
 
