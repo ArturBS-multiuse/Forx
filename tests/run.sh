@@ -173,6 +173,25 @@ for name in struct-methods struct-methods-sync struct-methods-async struct-metho
   rm -f "$actual"
 done
 
+# Five progressively more complete language integration programs.
+for name in suite-01-foundations suite-02-control-errors suite-03-arrays-strings-masks suite-04-structs-files-modules suite-05-concurrency-network; do
+  actual=$(mktemp)
+  error=$(mktemp)
+  if FORX_VERBOSE=1 "$FORX" run "$ROOT/tests/$name.fx" > "$actual" 2> "$error"; then
+    if cmp -s "$ROOT/tests/expected/$name.out" "$actual"; then
+      note_pass
+    else
+      diff -u "$ROOT/tests/expected/$name.out" "$actual" || true
+      note_fail "$name output"
+    fi
+  else
+    cat "$error"
+    note_fail "$name runtime"
+  fi
+  rm -f "$actual" "$error"
+done
+rm -f "$ROOT/tests/.forx-suite-file.tmp"
+
 # A 12-byte local slot plus the hidden defer-mark slot rounds to a 32-byte frame.
 layout_work=$(mktemp -d)
 if "$FORX" build "$ROOT/tests/reservation-layout.fx" -o "$layout_work/layout" --emit-asm >/dev/null 2>&1; then
